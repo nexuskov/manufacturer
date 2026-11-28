@@ -1,0 +1,117 @@
+#include "catalogue.hpp"
+#include <RED4ext/RED4ext.hpp>
+#include <Windows.h>
+#include <mutex>
+#include <string>
+
+namespace {
+using RED4ext::CString;
+using RED4ext::CStackFrame;
+using RED4ext::IScriptable;
+kov::Catalogue catalogue;
+std::mutex guard;
+RED4ext::v1::PluginHandle pluginHandle{};
+const RED4ext::v1::Sdk* api{};
+void Log(const std::string& text,bool warning=false) {
+    if(!api||!api->logger) return;
+    if(warning) { if(api->logger->Warn) api->logger->Warn(pluginHandle,text.c_str()); }
+    else if(api->logger->Info) api->logger->Info(pluginHandle,text.c_str());
+}
+std::filesystem::path Directory() {
+    HMODULE dll=nullptr;
+    if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<LPCWSTR>(&Directory),&dll)) return {};
+    wchar_t path[32768]{};
+    auto n=GetModuleFileNameW(dll,path,32768);
+    return n&&n<32768?std::filesystem::path(path).parent_path():std::filesystem::path{};
+}
+void Version(IScriptable*,CStackFrame* f,CString* out,std::int64_t) { f->code++; if(out)*out=CString(kov::Version); }
+void Count(IScriptable*,CStackFrame* f,std::int32_t* out,std::int64_t) { f->code++; std::scoped_lock lock(guard); if(out)*out=catalogue.Count(); }
+void AvailableCount(IScriptable*,CStackFrame* f,std::int32_t* out,std::int64_t) { f->code++; std::scoped_lock lock(guard); if(out)*out=catalogue.AvailableCount(); }
+void Record(IScriptable*,CStackFrame* f,CString* out,std::int64_t) {
+    std::int32_t i=0,tier=0; RED4ext::GetParameter(f,&i); RED4ext::GetParameter(f,&tier); f->code++;
+    std::scoped_lock lock(guard); const auto* p=catalogue.At(i);
+    if(out)*out=CString(p&&tier>=0&&tier<3?p->records[tier].c_str():"");
+}
+void Field(IScriptable*,CStackFrame* f,CString* out,std::int64_t) {
+    std::int32_t i=0; CString field; RED4ext::GetParameter(f,&i); RED4ext::GetParameter(f,&field); f->code++;
+    std::scoped_lock lock(guard); const auto* p=catalogue.At(i); const std::string k=field.c_str(); const char* value="";
+    if(p) {
+        if(k=="key")value=p->key.c_str(); else if(k=="series")value=p->series.c_str();
+        else if(k=="seriesName")value=p->seriesName.c_str(); else if(k=="code")value=p->code.c_str();
+        else if(k=="category")value=p->category.c_str();
+    }
+    if(out)*out=CString(value);
+}
+void Price(IScriptable*,CStackFrame* f,std::int32_t* out,std::int64_t) {
+    std::int32_t i=0; RED4ext::GetParameter(f,&i); f->code++; std::scoped_lock lock(guard); const auto* p=catalogue.At(i); if(out)*out=p?p->price:0;
+}
+void Iconic(IScriptable*,CStackFrame* f,bool* out,std::int64_t) {
+    std::int32_t i=0; RED4ext::GetParameter(f,&i); f->code++; std::scoped_lock lock(guard); const auto* p=catalogue.At(i); if(out)*out=p&&p->iconic;
+}
+void Available(IScriptable*,CStackFrame* f,bool* out,std::int64_t) {
+    std::int32_t i=0; RED4ext::GetParameter(f,&i); f->code++; std::scoped_lock lock(guard); const auto* p=catalogue.At(i); if(out)*out=p&&p->available;
+}
+void Find(IScriptable*,CStackFrame* f,CString* out,std::int64_t) {
+    CString record; RED4ext::GetParameter(f,&record); f->code++; std::scoped_lock lock(guard); if(out)*out=CString(catalogue.Find(record.c_str()).c_str());
+}
+void Reset(IScriptable*,CStackFrame* f,bool* out,std::int64_t) {
+    f->code++; std::scoped_lock lock(guard); catalogue.ResetAvailability(); if(out)*out=true;
+}
+void Validate(IScriptable*,CStackFrame* f,bool* out,std::int64_t) {
+    std::int32_t i=0; bool valid=false; RED4ext::GetParameter(f,&i); RED4ext::GetParameter(f,&valid); f->code++;
+    std::scoped_lock lock(guard); bool ok=catalogue.Validate(i,valid);
+    if(ok) Log("KOV product "+catalogue.At(i)->key+(valid?": records resolved":": missing item record"),!valid);
+    if(out)*out=ok;
+}
+void Report(IScriptable*,CStackFrame* f,bool* out,std::int64_t) {
+    f->code++; std::scoped_lock lock(guard); Log("KOV catalogue ready: "+std::to_string(catalogue.AvailableCount())+"/"+std::to_string(catalogue.Count())+" products resolved"); if(out)*out=true;
+}
+void RegisterTypes() {}
+void PostRegisterTypes() {
+    auto* rtti=RED4ext::CRTTISystem::Get(); if(!rtti)return;
+    using Arg=std::pair<const char*,const char*>;
+    auto add=[&](const char* name,RED4ext::ScriptingFunction_t<void*> cb,const char* type,std::initializer_list<Arg> args) {
+        auto* fn=RED4ext::CGlobalFunction::Create(name,name,cb);
+        fn->flags=RED4ext::CBaseFunction::Flags{.isNative=true,.isStatic=true};
+        fn->SetReturnType(type);
+        for(const auto& [t,n]:args)fn->AddParam(t,n);
+        rtti->RegisterFunction(fn);
+    };
+#define KOV_BIND(name,fn,type,...) add("KOV_" name,reinterpret_cast<RED4ext::ScriptingFunction_t<void*>>(&fn),type,{__VA_ARGS__})
+    KOV_BIND("Version",Version,"String");
+    KOV_BIND("ProductCount",Count,"Int32");
+    KOV_BIND("AvailableCount",AvailableCount,"Int32");
+    KOV_BIND("ProductRecord",Record,"String",{"Int32","index"},{"Int32","tier"});
+    KOV_BIND("ProductField",Field,"String",{"Int32","index"},{"String","field"});
+    KOV_BIND("ProductPrice",Price,"Int32",{"Int32","index"});
+    KOV_BIND("ProductIconic",Iconic,"Bool",{"Int32","index"});
+    KOV_BIND("ProductAvailable",Available,"Bool",{"Int32","index"});
+    KOV_BIND("FindProduct",Find,"String",{"String","record"});
+    KOV_BIND("ResetCatalogue",Reset,"Bool");
+    KOV_BIND("ValidateProduct",Validate,"Bool",{"Int32","index"},{"Bool","valid"});
+    KOV_BIND("ReportCatalogue",Report,"Bool");
+#undef KOV_BIND
+}
+}
+RED4EXT_C_EXPORT bool RED4EXT_CALL Main(RED4ext::v1::PluginHandle handle,RED4ext::v1::EMainReason reason,const RED4ext::v1::Sdk* sdk) {
+    if(reason!=RED4ext::v1::EMainReason::Load)return true;
+    try {
+        pluginHandle=handle; api=sdk;
+        auto root=Directory(); if(root.empty())return false;
+        Log(std::string("KOV Core ")+kov::Version+" loading (API 1)");
+        for(const auto& error:catalogue.Discover(root/L"series")) Log(error,true);
+        Log("Discovered "+std::to_string(catalogue.Count())+" products; awaiting game record validation");
+        auto* rtti=RED4ext::CRTTISystem::Get(); if(!rtti)return false;
+        rtti->AddRegisterCallback(RegisterTypes);
+        rtti->AddPostRegisterCallback(PostRegisterTypes);
+        return true;
+    } catch(const std::exception& e) { Log(e.what(),true); return false; }
+}
+RED4EXT_C_EXPORT void RED4EXT_CALL Query(RED4ext::v1::PluginInfo* info) {
+    info->name=L"KOV Core"; info->author=L"KOV";
+    info->version=RED4EXT_V1_SEMVER(0,1,0);
+    info->runtime=RED4EXT_V1_RUNTIME_VERSION_LATEST;
+    info->sdk=RED4EXT_V1_SDK_VERSION_CURRENT;
+}
+RED4EXT_C_EXPORT std::uint32_t RED4EXT_CALL Supports() { return RED4EXT_API_VERSION_1; }

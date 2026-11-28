@@ -1,0 +1,40 @@
+name: KOV native build
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'r6/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/native.yml'
+permissions:
+  contents: read
+jobs:
+  windows-native:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=ON
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+      - name: Catalogue regression tests
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Package game-root layout
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path package/red4ext/plugins/KOV | Out-Null
+          New-Item -ItemType Directory -Force -Path package/r6/scripts | Out-Null
+          Copy-Item build/Release/KOV.dll package/red4ext/plugins/KOV/
+          Copy-Item LICENSE package/red4ext/plugins/KOV/
+          Copy-Item r6/scripts/KOV package/r6/scripts/ -Recurse
+          if (!(Test-Path package/r6/scripts/KOV/Native.reds)) { throw "Missing native bridge" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KOV-Core-0.1.0-dev-x64
+          path: package/
+          if-no-files-found: error
+          retention-days: 7
