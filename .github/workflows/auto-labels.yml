@@ -1,0 +1,239 @@
+# KOV cyberware mod — metadata-only triage.
+# Classifies issues/PRs by change type, code area, and cyberware slot.
+# No checkout, installs, builds, tests, schedules, push or synchronize triggers.
+name: Auto-label issues and pull requests
+
+on:
+  issues:
+    types: [opened]
+  pull_request_target:
+    types: [opened, reopened]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  triage:
+    name: Provision and apply metadata labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Classify and label (no source checkout)
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const issue = context.payload.issue;
+            const pull = context.payload.pull_request;
+            const item = issue ?? pull;
+
+            const catalog = {
+              // --- change type -------------------------------------------------
+              "type: bug": ["d73a4a", "Implementation defect"],
+              "type: feature": ["0e8a16", "New functionality"],
+              "type: balance": ["fbca04", "Stat or gameplay tuning"],
+              "type: compatibility": ["1d76db", "Interop with other mods or game versions"],
+              "type: documentation": ["0075ca", "Docs, README, or comments"],
+              "type: localization": ["c5def5", "Translations and string tables"],
+              "type: assets": ["bfdadc", "Models, textures, icons, UI"],
+              "type: refactor": ["006b75", "Internal restructuring"],
+              "type: performance": ["e99695", "Runtime or load-time cost"],
+              "type: security": ["b60205", "Script injection, unsafe input, etc."],
+              "type: research": ["7057ff", "Game internals or feasibility research"],
+
+              // --- code / infrastructure area ---------------------------------
+              "area: core": ["5319e7", "KOV shared framework, registration, manifests"],
+              "area: tweakxl": ["c5def5", "TweakXL records and item stats"],
+              "area: redscript": ["c5def5", "Redscript logic"],
+              "area: cet": ["c5def5", "Cyber Engine Tweaks Lua"],
+              "area: red4ext": ["c5def5", "Red4ext native plugin"],
+              "area: archive-xl": ["c5def5", "ArchiveXL resources and .xl files"],
+              "area: assets": ["c5def5", "Archive assets, meshes, textures, UI"],
+              "area: localization": ["c5def5", "String tables and language files"],
+              "area: input": ["c5def5", "Input Loader bindings"],
+              "area: compatibility": ["c5def5", "Patches for other mods or versions"],
+              "area: packaging": ["c5def5", "Release layout, installer, dist"],
+              "area: ci": ["c5def5", "Build and CI infrastructure"],
+
+              // --- cyberware slots --------------------------------------------
+              "area: frontal-cortex": ["c5def5", "Frontal Cortex slot"],
+              "area: operating-system": ["c5def5", "Operating System slot"],
+              "area: arms": ["c5def5", "Arms slot"],
+              "area: face": ["c5def5", "Face slot"],
+              "area: skeleton": ["c5def5", "Skeleton slot"],
+              "area: hands": ["c5def5", "Hands slot"],
+              "area: nervous-system": ["c5def5", "Nervous System slot"],
+              "area: circulatory-system": ["c5def5", "Circulatory System slot"],
+              "area: integumentary-system": ["c5def5", "Integumentary System slot"],
+              "area: legs": ["c5def5", "Legs slot"],
+
+              // --- priority ----------------------------------------------------
+              "priority: critical": ["b60205", "Critical issue"],
+              "priority: high": ["d93f0b", "High importance"],
+              "priority: medium": ["fbca04", "Normal importance"],
+              "priority: low": ["0e8a16", "Nonessential work"],
+
+              // --- workflow status ---------------------------------------------
+              "status: triage": ["e4e669", "Awaiting initial review"],
+              "status: proposed": ["d4c5f9", "Awaiting evaluation"],
+              "status: investigating": ["fbca04", "Under research"],
+              "status: accepted": ["0e8a16", "Approved for development"],
+              "status: in-progress": ["1d76db", "Active development"],
+              "status: review": ["5319e7", "Awaiting review"],
+              "status: blocked": ["b60205", "Cannot currently proceed"],
+              "status: deferred": ["cfd3d7", "Postponed"],
+              "status: rejected": ["cfd3d7", "Rejected with justification"]
+            };
+
+            // Manual dispatch provisions the entire catalog. Event runs only
+            // provision labels needed for the current item. Never overwrite
+            // or delete labels maintained by repository administrators.
+            async function provision(names) {
+              if (!names.length) return;
+              const existing = new Set(
+                (await github.paginate(github.rest.issues.listLabelsForRepo, {
+                  owner, repo, per_page: 100
+                })).map(label => label.name.toLowerCase())
+              );
+              for (const name of names) {
+                if (existing.has(name.toLowerCase())) continue;
+                const [color, description] = catalog[name];
+                try {
+                  await github.rest.issues.createLabel({
+                    owner, repo, name, color, description
+                  });
+                } catch (error) {
+                  if (error.status !== 422) throw error;
+                  // Confirm a concurrent run actually created the label.
+                  await github.rest.issues.getLabel({ owner, repo, name });
+                }
+                existing.add(name.toLowerCase());
+              }
+            }
+
+            if (context.eventName === "workflow_dispatch") {
+              await provision(Object.keys(catalog));
+              core.info("KOV label catalog provisioned.");
+              return;
+            }
+
+            if (!item?.number) return;
+            const number = item.number;
+            const existing = new Set(
+              (await github.paginate(github.rest.issues.listLabelsOnIssue, {
+                owner, repo, issue_number: number, per_page: 100
+              })).map(label => label.name.toLowerCase())
+            );
+            const labels = new Set();
+
+            if (![...existing].some(name => name.startsWith("status: "))) {
+              labels.add("status: triage");
+            }
+
+            // Only classify explicit title conventions; priorities and
+            // workflow decisions are reserved for maintainers.
+            const title = item.title || "";
+
+            const types = [
+              [/^\[Bug\]/i, "type: bug"],
+              [/^\[(Feature|Feat)\]/i, "type: feature"],
+              [/^\[Balance\]/i, "type: balance"],
+              [/^\[(Compat|Compatibility)\]/i, "type: compatibility"],
+              [/^\[(Docs?|Documentation)\]/i, "type: documentation"],
+              [/^\[(Loc|Localization|Translation)\]/i, "type: localization"],
+              [/^\[(Assets?|Art)\]/i, "type: assets"],
+              [/^\[Refactor\]/i, "type: refactor"],
+              [/^\[(Perf|Performance)\]/i, "type: performance"],
+              [/^\[Security\]/i, "type: security"],
+              [/^\[Research\]/i, "type: research"]
+            ];
+            for (const [pattern, label] of types) {
+              if (pattern.test(title)) labels.add(label);
+            }
+
+            // Slot detection is shared between titles and file paths.
+            // Bounded tokens avoid matching "armor" for "arm", "surface"
+            // for "face", "legend" for "leg", etc.
+            const slotPatterns = [
+              [/(?:^|[^a-z0-9])frontal[^a-z0-9]*cortex(?:[^a-z0-9]|$)/i, "frontal-cortex"],
+              [/(?:^|[^a-z0-9])operating[^a-z0-9]*system(?:[^a-z0-9]|$)/i, "operating-system"],
+              [/(?:^|[^a-z0-9])arms?(?:[^a-z0-9]|$)/i, "arms"],
+              [/(?:^|[^a-z0-9])face(?:plate)?(?:[^a-z0-9]|$)/i, "face"],
+              [/(?:^|[^a-z0-9])skeleton(?:[^a-z0-9]|$)/i, "skeleton"],
+              [/(?:^|[^a-z0-9])hands?(?:[^a-z0-9]|$)/i, "hands"],
+              [/(?:^|[^a-z0-9])nervous[^a-z0-9]*system(?:[^a-z0-9]|$)/i, "nervous-system"],
+              [/(?:^|[^a-z0-9])circulatory[^a-z0-9]*system(?:[^a-z0-9]|$)/i, "circulatory-system"],
+              [/(?:^|[^a-z0-9])integumentary(?:[^a-z0-9]|$)/i, "integumentary-system"],
+              [/(?:^|[^a-z0-9])legs?(?:[^a-z0-9]|$)/i, "legs"]
+            ];
+
+            // Technical area hints are conservative and based on the title.
+            const areas = [
+              [/\b(core|framework|registration|manifest|bootstrap)\b/i, "core"],
+              [/\b(tweakxl|tweak|records?|item stats?)\b/i, "tweakxl"],
+              [/\b(redscript|\.reds|script(?:ing)?)\b/i, "redscript"],
+              [/\b(cet|cyber engine tweaks|lua)\b/i, "cet"],
+              [/\b(red4ext|native plugin|c\+\+ plugin)\b/i, "red4ext"],
+              [/\b(archivexl|archive xl|\.xl|\.archive)\b/i, "archive-xl"],
+              [/\b(model|mesh|texture|icon|inkwidget|ui asset)\b/i, "assets"],
+              [/\b(locali[sz]ation|translation|i18n|string table)\b/i, "localization"],
+              [/\b(input loader|input\.xml|keybind|hotkey)\b/i, "input"],
+              [/\b(compat(?:ibility)?|conflict|load order)\b/i, "compatibility"],
+              [/\b(packag(?:e|ing)|install(?:er|ation)?|release|dist)\b/i, "packaging"],
+              [/\b(ci|github actions|workflow)\b/i, "ci"]
+            ];
+            for (const [pattern, area] of areas) {
+              if (pattern.test(title)) labels.add("area: " + area);
+            }
+            for (const [pattern, slot] of slotPatterns) {
+              if (pattern.test(title)) labels.add("area: " + slot);
+            }
+
+            if (pull) {
+              // Only inspect changed-file metadata. NEVER check out,
+              // import, evaluate, or execute a contributor's PR content.
+              // Safe under pull_request_target because no PR code runs here.
+              const files = await github.paginate(github.rest.pulls.listFiles, {
+                owner, repo, pull_number: number, per_page: 100
+              });
+              // Path conventions are provisional until the mod layout settles.
+              const paths = [
+                [/(?:^|\/)(?:src\/core|core|r6\/tweaks\/core|r6\/tweaks\/_core)\//i, "core"],
+                [/(?:^|\/)r6\/tweaks\//i, "tweakxl"],
+                [/(?:^|\/)(?:src\/|r6\/scripts\/|scripts\/)/i, "redscript"],
+                [/(?:^|\/)bin\/x64\/plugins\/cyber_engine_tweaks\//i, "cet"],
+                [/(?:^|\/)bin\/x64\/plugins\/red4ext\//i, "red4ext"],
+                [/\.(?:archive|xl)$/i, "archive-xl"],
+                [/(?:^|\/)(?:archive|resources|assets)\//i, "assets"],
+                [/(?:^|\/)(?:localization|locales?|lang)\//i, "localization"],
+                [/(?:^|\/)r6\/input\//i, "input"],
+                [/(?:^|\/)(?:patches|compat|compatibility)\//i, "compatibility"],
+                [/(?:^|\/)(?:packaging|install|dist|release)\//i, "packaging"],
+                [/^\.github\/workflows\//, "ci"]
+              ];
+              for (const { filename } of files) {
+                if (filename.startsWith("docs/") ||
+                    /(?:^|\/)(?:README|CONTRIBUTING|CHANGELOG|SECURITY)\.md$/i.test(filename)) {
+                  labels.add("type: documentation");
+                }
+                if (filename.startsWith("docs/research/")) labels.add("type: research");
+                for (const [pattern, area] of paths) {
+                  if (pattern.test(filename)) labels.add("area: " + area);
+                }
+                for (const [pattern, slot] of slotPatterns) {
+                  if (pattern.test(filename)) labels.add("area: " + slot);
+                }
+              }
+            }
+
+            const needed = [...labels].filter(name =>
+              Object.hasOwn(catalog, name) && !existing.has(name)
+            );
+            if (!needed.length) return;
+            await provision(needed);
+            await github.rest.issues.addLabels({
+              owner, repo, issue_number: number, labels: needed
+            });
