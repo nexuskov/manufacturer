@@ -1,5 +1,5 @@
 # KOV cyberware mod — metadata-only triage.
-# Classifies issues/PRs by change type, code area, and cyberware slot.
+# Classifies issues/PRs by change type, code area, cyberware slot, series, and effect hook.
 # No checkout, installs, builds, tests, schedules, push or synchronize triggers.
 name: Auto-label issues and pull requests
 
@@ -69,6 +69,12 @@ jobs:
               "area: circulatory-system": ["c5def5", "Circulatory System slot"],
               "area: integumentary-system": ["c5def5", "Integumentary System slot"],
               "area: legs": ["c5def5", "Legs slot"],
+
+              // --- cyberware series --------------------------------------------
+              "series: aegis": ["5319e7", "KOV Aegis Cyberware Series"],
+
+              // --- cyberware effect hooks --------------------------------------
+              "hook: defensive": ["bfdadc", "This cyberware is focused on Defence"],
 
               // --- priority ----------------------------------------------------
               "priority: critical": ["b60205", "Critical issue"],
@@ -192,6 +198,15 @@ jobs:
               if (pattern.test(title)) labels.add("area: " + slot);
             }
 
+            // Series hints — only the Aegis line exists today.
+            if (/\baegis\b/i.test(title)) labels.add("series: aegis");
+
+            // Effect-hook hints — keywords on the title. "armor" is common,
+            // so this label is intentionally broad; tighten if it gets noisy.
+            if (/\b(armou?r|mitigation|resist(?:ance|ant)?|defen[cs]e|defensive|block(?:ing)?|tanking?|damage reduction)\b/i.test(title)) {
+              labels.add("hook: defensive");
+            }
+
             if (pull) {
               // Only inspect changed-file metadata. NEVER check out,
               // import, evaluate, or execute a contributor's PR content.
@@ -225,6 +240,15 @@ jobs:
                 }
                 for (const [pattern, slot] of slotPatterns) {
                   if (pattern.test(filename)) labels.add("area: " + slot);
+                }
+                // Aegis series files, e.g. src/aegis/... or r6/tweaks/aegis/...
+                if (/(?:^|\/)aegis(?:\/|$)/i.test(filename)) {
+                  labels.add("series: aegis");
+                }
+                // Defensive hook sources, e.g. src/hooks/defensive/... or any
+                // directory named defensive/defense/armor/mitigation.
+                if (/(?:^|\/)(?:defensive|defen[cs]e|armou?r|mitigation)\//i.test(filename)) {
+                  labels.add("hook: defensive");
                 }
               }
             }
