@@ -5,6 +5,7 @@ on:
     paths:
       - 'src/**'
       - 'tests/**'
+      - 'tools/**'
       - 'r6/**'
       - 'CMakeLists.txt'
       - '.github/workflows/native.yml'
@@ -13,7 +14,7 @@ permissions:
 jobs:
   windows-native:
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Configure
@@ -22,6 +23,10 @@ jobs:
         run: cmake --build build --config Release --parallel 4
       - name: Catalogue regression tests
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: REDscript CI compiler and RED4ext runtime compiler CLI
+        shell: pwsh
+        timeout-minutes: 8
+        run: ./tools/check-redscript.ps1
       - name: Package game-root layout
         shell: pwsh
         run: |

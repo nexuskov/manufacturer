@@ -8,4 +8,4 @@ Next integration: KOV-specific NETdir route and Ink catalogue using vanilla brow
 
 Research library: https://github.com/m1nsook/MURDERBUX/tree/main/learning (reference only; no vendored third-party mod assets). Aegis is independently distributed and depends on Core, never the reverse.
 
-Build workflow runs only on native/script changes in PRs or manual dispatch. Windows build and native unit tests do not prove REDscript compilation or in-game behaviour; verify those against installed game before release.
+Build workflow runs only on native/script changes in PRs or manual dispatch. Windows build runs native unit tests, strict REDscript CLI v1.0.1 lint/compile, and the RED4ext runtime SCC v0.5.32 CLI compile before packaging. Both compilers use the pinned game script reference in MURDERBUX; bundles are temporary and never shipped. See [compiler validation](compilers.md). Runtime RTTI binding and actual gameplay still require an installed-game check.
