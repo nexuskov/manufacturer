@@ -13,3 +13,5 @@ Each order will have a save-local unique ID and immutable series ID, product ID,
 Expected path is PendingPayment → Paid → Processing → InTransit → ReadyForCollection → Collected. Cancellation and refund transitions depend on whether payment or collection has occurred. Interrupted inventory mutations enter recovery when their outcome cannot be established. Keep mutation on the supported game thread. No external files are part of the player save contract.
 
 Read [development status](development-status.md) for what exists today and [compatibility](compatibility.md) for supported targets.
+
+The schema v1 storage foundation uses a Core ScriptableSystem and private persistent order fields. It upgrades only an empty, uninitialized save to v1. Order IDs are sequential positive Int64 values scoped to a save. Original manifest tokens use bounded byte arrays so the snapshot does not need the catalogue to recover product and record names. Attach validates the schema, all records and their IDs before marking the store ready. Restore and detach clear readiness. The current storage milestone exposes diagnostics and has no production order mutation path.

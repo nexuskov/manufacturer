@@ -12,3 +12,4 @@ native func KOV_FindProduct(record: String) -> String;
 native func KOV_ResetCatalogue() -> Bool;
 native func KOV_ValidateProduct(index: Int32, valid: Bool) -> Bool;
 native func KOV_ReportCatalogue() -> Bool;
+native func KOV_ReportOrderStore(ready: Bool, count: Int32) -> Bool;

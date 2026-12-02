@@ -1,0 +1,23 @@
+--- a/r6/scripts/KOV/OrderStore.reds
++++ b/r6/scripts/KOV/OrderStore.reds
+@@ -50,0 +51,12 @@
++  public final func SeedForPersistenceTest() {
++    this.orderID = 1l;
++    this.seriesID = [Cast<Uint8>(107), Cast<Uint8>(111), Cast<Uint8>(118), Cast<Uint8>(46), Cast<Uint8>(116)];
++    this.productID = [Cast<Uint8>(116)];
++    this.purchasedRecord = [Cast<Uint8>(73), Cast<Uint8>(116), Cast<Uint8>(101), Cast<Uint8>(109),
++      Cast<Uint8>(115), Cast<Uint8>(46), Cast<Uint8>(84)];
++    this.price = 1200;
++    this.createdAt = 1l;
++    this.state = KOVOrderState.Paid;
++    this.payment = KOVPaymentState.Charged;
++  }
++
+@@ -136,0 +149,7 @@
++    if this.sessionReady && this.OrderCount() == 0 {
++      let order = new KOVStoredOrder();
++      order.SeedForPersistenceTest();
++      ArrayPush(this.orders, order);
++      this.nextOrderID = 2l;
++      this.sessionReady = this.Prepare();
++    };

@@ -101,6 +101,19 @@ void Validate(IScriptable*,CStackFrame* f,bool* out,std::int64_t) {
 void Report(IScriptable*,CStackFrame* f,bool* out,std::int64_t) {
     f->code++; std::scoped_lock lock(guard); Log("KOV catalogue ready: "+std::to_string(catalogue.AvailableCount())+"/"+std::to_string(catalogue.Count())+" products resolved"); if(out)*out=true;
 }
+void ReportOrderStore(IScriptable*, CStackFrame* frame, bool* out, std::int64_t) {
+    bool ready = false;
+    std::int32_t count = 0;
+    RED4ext::GetParameter(frame, &ready);
+    RED4ext::GetParameter(frame, &count);
+    frame->code++;
+    if (ready) {
+        Log("KOV order store ready: " + std::to_string(count) + " orders");
+    } else {
+        Log("KOV_RECOVERY_REQUIRED order storage schema or data could not be validated", true);
+    }
+    if (out) *out = ready;
+}
 void RegisterTypes() {}
 void PostRegisterTypes() {
     auto* rtti=RED4ext::CRTTISystem::Get(); if(!rtti)return;
@@ -126,6 +139,7 @@ void PostRegisterTypes() {
     KOV_BIND("ResetCatalogue",Reset,"Bool");
     KOV_BIND("ValidateProduct",Validate,"Bool",{"Int32","index"},{"Bool","valid"});
     KOV_BIND("ReportCatalogue",Report,"Bool");
+    KOV_BIND("ReportOrderStore",ReportOrderStore,"Bool",{"Bool","ready"},{"Int32","count"});
 #undef KOV_BIND
 }
 }

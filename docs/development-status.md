@@ -8,7 +8,7 @@ Preserved the existing native catalogue, manifest discovery, RED4ext bridge, and
 
 ## Phase 01 — Build and compiler infrastructure
 
-`CMakeLists.txt` pins the JSON dependency by commit. `CMakePresets.json` defines Linux and Windows x64 builds. The native workflow keeps path filters and cancels superseded runs. `tools/package_core.py` validates the PE x64 DLL header, checks ZIP members and contents, and prints file hashes. Its valid-header and invalid-input fixtures exercised archive layout and rejection. Windows CI must validate a real build and ZIP.
+`CMakeLists.txt` pins the JSON dependency by commit. `CMakePresets.json` defines Linux and Windows x64 builds. The native workflow keeps path filters and cancels superseded runs. `tools/package_core.py` validates the PE x64 DLL header, checks ZIP members and contents, and prints file hashes. Its valid-header and invalid-input fixtures exercised archive layout and rejection. The foundation Windows CI run passed the x64 DLL build, catalogue regression and real ZIP verification (run 46792167288).
 
 `tools/validate_scripts.py` ran strict lint and compilation on the actual Core scripts with REDscript CLI 1.0.2. Both reported zero warnings and errors. The test used the MURDERBUX reference bundle with SHA-256 `b78043064ae90fb80861b0d885d1c8dbcd22070f1db71f20664d19f2d83c4aac`. Its game version needs independent confirmation. The missing-bundle test failed as expected.
 
@@ -18,6 +18,12 @@ Preserved the existing native catalogue, manifest discovery, RED4ext bridge, and
 
 Verify DLL loading, registration, and availability across game save transitions using the [runtime smoke procedure](testing.md). Localization and artwork metadata await storefront resolution, and nonempty requirements remain unsupported until Core has verified evaluators.
 
+## Phase 04 — Save-bound storage foundation
+
+`r6/scripts/KOV/OrderStore.reds` adds a save-scoped ScriptableSystem with schema v1 and a zero-to-v1 migration for untouched saves. It keeps incompatible or malformed saves intact and reports recovery required. Order snapshots reserve immutable identity, record, quality, price and creation fields alongside delivery and financial evidence. Manifest tokens use persistent byte arrays because the compiler rejects persistent String fields. Attach validates the store. Restore and detach clear transient readiness.
+
+Strict lint and compilation passed on the Core storage implementation and a temporary copy with `tests/order-store-smoke/seed.patch` applied. No save behavior has been tested inside the game. Follow the [save-bound smoke test](testing.md) to verify restart, isolation, older saves and missing series before connecting real payment or collection.
+
 ## Next milestone
 
-Phase 04 is the save-bound order store. The delivery research reference demonstrates persistent fields on a ScriptableSystem. Verify the supported lifecycle and persistence with two saves, an older-save load and a game restart before connecting payments. Checkout, delivery, storefront, independent-series acceptance and release are still pending.
+After the save-bound smoke test, wire catalogue-backed quotations, payment and reconciliation into the store. Delivery, storefront, independent-series acceptance and release are pending.
