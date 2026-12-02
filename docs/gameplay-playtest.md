@@ -1,0 +1,28 @@
+# KOV Manufacturer development acceptance
+
+This build enables real Cyberpunk eddy and inventory operations only after an explicit opt-in in the current game session. Use disposable saves. The development DLL and two test manifests are for this playtest. Ordinary Core builds compile without the development capability and package neither manifest.
+
+## Install
+
+1. Close Cyberpunk. Install compatible RED4ext, REDscript and ArchiveXL, including their required dependencies. The KOV build does not use CET or a browser framework.
+2. Remove these retired KOV development files if present: `r6/scripts/KOVDevCheckout/Checkout.reds`, `red4ext/plugins/KOV/series/kov.dev-checkout.json`, and `bin/x64/plugins/cyber_engine_tweaks/mods/KOVDevCheckout/init.lua`. This avoids a stale script or a duplicate record. Leave older KOV TEST or RESTORE overlays uninstalled.
+3. Extract the single GitHub Actions ZIP directly into the game directory containing `bin`, `r6`, and `red4ext`. It installs the matching DLL and scripts, both ArchiveXL files under `archive/pc/mod`, and two independent series manifests.
+
+## Find the website and enable effects
+
+1. Load a disposable character with at least 210 eddies. Make a manual save before buying. Record the starting balance and quantities of Health Booster and the Bounce Back item.
+2. Use the computer in V's **Megabuilding H10 apartment**, open **Net**, and return to the NETdir home page with the browser's Home button if necessary. Select **KOV Manufacturer** in the top-right of the page. The address should change to `NETdir://kov.manufacturer`. A status log with `2/2 products resolved` is expected with both supplied fixtures and no record collisions.
+3. Select **Enable development transactions**, then **Confirm: enable real effects on this disposable save**. The build, current save session, player state and registered KOV journal entry must all pass the gate. If it refuses to arm, collect the logs before testing payment. **Disable real effects** disarms it. Loading a save or restarting requires another opt-in.
+
+## Purchase, delivery, SMS and collection
+
+1. Under **Catalogue**, open **Vitality Development → Vitality Sample**. Leave the tier at 5. Select **Request quote**, then **Confirm purchase**. Expect exactly **120 eddies** removed and one new order. Rapid repeat input on that confirmation should have no second effect. An intentionally unaffordable quote should create no order and remove no eddies.
+2. Open **Order history**. Expect **In transit**, then **Ready to collect** after one game minute. Close the computer and let game time advance, or use in-game Skip Time. Open the phone's messages. Expect **KOV Manufacturer → Order deliveries** with a delivery-ready SMS. Open the message to mark it read.
+3. Return to the website and select **Collect** on the ready order. Expect one Health Booster and **Collected**. Refresh and verify that repeat input cannot grant another item.
+4. Repeat with **Recovery Development → Recovery Sample**, priced at **90 eddies** and backed by `Items.FirstAidWhiffV0`. After a second delivery interval, expect a fresh notification from the same KOV contact and two distinct entries in NETdir order history. The SMS thread reuses the same journal message, so it is not a per-order transcript. Collect once and verify the corresponding item.
+5. Save, restart and verify the two orders and counts persist. Load another character and the original pre-purchase save, then return to the purchased save. The two orders should be absent from the other saves and present once in the purchasing save. Reloading a saved notification claim should not repeat that SMS. Also check a vanilla NETdir site and use **Return to NETdir**.
+6. If an order enters **Recovery required**, record eddies, item quantities and the matching order ID. Preserve that save. Do not retry the effect on that order. Core quarantines ambiguous effects without automatically applying a compensating charge or grant.
+
+## Diagnostics
+
+Use the latest `red4ext/logs/kov-*.log`, REDscript's `r6/logs/redscript_rCURRENT.log`, and ArchiveXL's log under `red4ext/logs`. For each order check `payment_intent`, `payment_balance_before`, `payment_balance_after`, `payment_result`, `delivery_dispatched`, `delivery_ready`, `sms_requested`, `collection_intent`, `collection_quantity_before`, `collection_quantity_after`, and `collection_result`. A second-delivery `sms_requested` with detail 2 means Core requested reset and reactivation. It does not by itself prove a second phone notification appeared. A transaction result of 1 means the native return and observed delta agreed, -1 means Core stopped before the effect, and 0 means uncertain. `KOV_RECOVERY_REQUIRED` identifies an order that cannot be replayed automatically.

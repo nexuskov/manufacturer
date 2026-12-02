@@ -81,4 +81,12 @@ struct Transaction {
 bool Advance(Transaction&, OrderEvent, std::uint64_t attempt = 0);
 // Decimal wire format: attempt * 10000 + state * 1000 + charge * 100 + collection * 10 + refund.
 std::int64_t AdvancePacked(std::int64_t packed, int event, std::int64_t attempt);
+enum class SmsAction { Skip, Activate, ResetThenActivate };
+
+// The caller records the per-order claim before changing the journal entry.
+constexpr SmsAction PlanDeliverySms(bool claimed, bool entryActive) {
+    if (claimed) return SmsAction::Skip;
+    return entryActive ? SmsAction::ResetThenActivate : SmsAction::Activate;
+}
+
 }

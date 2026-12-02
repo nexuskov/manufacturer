@@ -223,6 +223,21 @@ void LogCommerce(IScriptable*, CStackFrame* frame, bool* out, std::int64_t) {
         + " detail=" + std::to_string(detail));
     if (out) *out = true;
 }
+void DevelopmentTransactions(IScriptable*, CStackFrame* frame, bool* out, std::int64_t) {
+    frame->code++;
+#ifdef KOV_DEVELOPMENT_TRANSACTIONS
+    if (out) *out = true;
+#else
+    if (out) *out = false;
+#endif
+}
+void PlanSms(IScriptable*, CStackFrame* frame, std::int32_t* out, std::int64_t) {
+    bool claimed = false, active = false;
+    RED4ext::GetParameter(frame, &claimed);
+    RED4ext::GetParameter(frame, &active);
+    frame->code++;
+    if (out) *out = static_cast<std::int32_t>(kov::PlanDeliverySms(claimed, active));
+}
 void RegisterTypes() {}
 void PostRegisterTypes() {
     auto* rtti=RED4ext::CRTTISystem::Get(); if(!rtti)return;
@@ -259,6 +274,8 @@ void PostRegisterTypes() {
     KOV_BIND("Transition", Transition, "Int64", {"Int64","packed"}, {"Int32","event"}, {"Int64","attempt"});
     KOV_BIND("ReportCommerceRecovery", ReportCommerceRecovery, "Bool", {"Int64","id"});
     KOV_BIND("LogCommerce", LogCommerce, "Bool", {"Int64","id"}, {"String","event"}, {"Int32","detail"});
+    KOV_BIND("DevelopmentTransactions", DevelopmentTransactions, "Bool");
+    KOV_BIND("PlanDeliverySms", PlanSms, "Int32", {"Bool","claimed"}, {"Bool","active"});
 #undef KOV_BIND
 }
 }

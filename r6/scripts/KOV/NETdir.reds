@@ -21,6 +21,8 @@ private let kovHistory: Bool;
 @addField(BrowserController)
 private let kovQuote: Int64;
 @addField(BrowserController)
+private let kovConfirmDevelopment: Bool;
+@addField(BrowserController)
 private let kovFeedback: String;
 
 @wrapMethod(BrowserGameController)
@@ -117,6 +119,7 @@ public final func KOVClose() -> Void {
   this.kovPage = 0;
   this.kovTier = 0;
   this.kovHistory = false;
+  this.kovConfirmDevelopment = false;
 }
 
 @addMethod(BrowserController)
@@ -144,6 +147,19 @@ private final func KOVRender() -> Void {
   this.KOVRow(panel, "Return to NETdir", "close");
   if NotEquals(this.kovFeedback, "") { this.KOVRow(panel, this.kovFeedback, ""); };
   let store = this.KOVStore();
+  if IsDefined(store) && store.DevelopmentAvailable() {
+    if store.LiveEnabled() {
+      this.KOVRow(panel, "Development transactions enabled", "");
+      this.KOVRow(panel, "Disable real effects", "disarm");
+    } else {
+      if this.kovConfirmDevelopment {
+        this.KOVRow(panel, "Purchases and collection change eddies and inventory. Use a disposable save.", "");
+        this.KOVRow(panel, "Confirm: enable real effects on this disposable save", "arm");
+      } else {
+        this.KOVRow(panel, "Enable development transactions", "request-arm");
+      };
+    };
+  };
   if this.kovHistory {
     this.KOVRenderHistory(store);
     return;
@@ -211,7 +227,7 @@ private final func KOVRenderProduct(store: ref<KOVOrderStore>) -> Void {
           if store.LiveEnabled() {
             this.KOVRow(this.kovPanel, "Confirm purchase", "checkout");
           } else {
-            this.KOVRow(this.kovPanel, "Live checkout is locked pending transaction verification.", "");
+            this.KOVRow(this.kovPanel, "Live checkout is locked. Development builds support explicit opt-in.", "");
           };
         };
       } else {
@@ -266,6 +282,21 @@ private cb func OnKOVLinkReleased(event: ref<inkPointerEvent>) -> Bool {
   let parts = StrSplit(action, ":", false);
   if ArraySize(parts) == 0 { return false; };
   switch parts[0] {
+    case "request-arm":
+      this.kovConfirmDevelopment = true;
+      break;
+    case "arm":
+      if this.kovConfirmDevelopment && IsDefined(store) {
+        this.kovFeedback = store.SetDevelopmentArmed(true) ? "Development transactions armed for this session."
+          : "Could not arm. Check player state and ArchiveXL journal registration.";
+      };
+      this.kovConfirmDevelopment = false;
+      break;
+    case "disarm":
+      if IsDefined(store) { store.SetDevelopmentArmed(false); };
+      this.kovConfirmDevelopment = false;
+      this.KOVDiscard();
+      break;
     case "catalogue":
       this.KOVDiscard();
       this.kovSeries = "";

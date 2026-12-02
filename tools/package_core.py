@@ -26,6 +26,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dll", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--development", action="store_true",
+                        help="include the two disposable-save acceptance series")
+    parser.add_argument("--verify-only", action="store_true",
+                        help="check an existing ZIP against the expected build files")
     args = parser.parse_args()
     dll = args.dll.read_bytes()
     validate_dll(dll)
@@ -49,20 +53,38 @@ def main():
     for name in ("Native.reds", "CatalogueSystem.reds", "OrderStore.reds", "NETdir.reds"):
         if not files.get(f"r6/scripts/KOV/{name}"):
             raise ValueError(f"missing required Core script: {name}")
+    if args.development:
+        fixtures = ROOT / "tests/integration/series"
+        for name in ("kov.dev-vitality.json", "kov.dev-recovery.json"):
+            data = (fixtures / name).read_bytes()
+            if not data:
+                raise ValueError(f"empty acceptance series: {name}")
+            files[f"red4ext/plugins/KOV/series/{name}"] = data
+
+    if args.verify_only:
+        verify_zip(args.output, files)
+        return
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.output.parent) as directory:
         candidate = Path(directory) / "package.zip"
         with ZipFile(candidate, "w", ZIP_DEFLATED) as archive:
             for name, data in files.items():
                 archive.writestr(name, data)
-        with ZipFile(candidate) as archive:
-            if archive.testzip() is not None or archive.namelist() != list(files):
-                raise ValueError("ZIP integrity or layout check failed")
-            for name, data in files.items():
-                if archive.read(name) != data:
-                    raise ValueError(f"packaged contents differ: {name}")
-                print(f"{hashlib.sha256(data).hexdigest()}  {name}")
+        verify_zip(candidate, files)
         candidate.replace(args.output)
+
+
+def verify_zip(path, files):
+    if path.stat().st_size == 0:
+        raise ValueError("empty ZIP")
+    with ZipFile(path) as archive:
+        if archive.testzip() is not None or archive.namelist() != list(files):
+            raise ValueError("ZIP integrity or layout check failed")
+        for name, data in files.items():
+            if archive.read(name) != data:
+                raise ValueError(f"packaged contents differ: {name}")
+            print(f"{hashlib.sha256(data).hexdigest()}  {name}")
+    print(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  archive")
 
 
 if __name__ == "__main__":

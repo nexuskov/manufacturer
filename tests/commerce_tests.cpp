@@ -190,6 +190,29 @@ bool Transitions() {
     CHECK(!Advance(corrupt, A::Ready) && corrupt.state == S::InTransit);
     return true;
 }
+bool ReusableDeliverySms() {
+    // Emulate the journal API with a single entry across multiple orders.
+    bool entryActive = false;
+    int resets = 0, activations = 0;
+    for (int order = 0; order < 3; ++order) {
+        bool claimed = false;
+        const auto action = PlanDeliverySms(claimed, entryActive);
+        CHECK(action == (order == 0 ? SmsAction::Activate : SmsAction::ResetThenActivate));
+        claimed = true;
+        if (action == SmsAction::ResetThenActivate) {
+            entryActive = false;
+            ++resets;
+        }
+        CHECK(!entryActive);
+        entryActive = true;
+        ++activations;
+        CHECK(PlanDeliverySms(claimed, entryActive) == SmsAction::Skip);
+        CHECK(PlanDeliverySms(claimed, false) == SmsAction::Skip);
+    }
+    CHECK(activations == 3 && resets == 2);
+    return true;
+}
+
 bool IndependentFixtures(const std::filesystem::path& directory) {
     Catalogue catalogue;
     CHECK(catalogue.Discover(directory).empty());
@@ -215,5 +238,5 @@ bool IndependentFixtures(const std::filesystem::path& directory) {
 
 int main(int argc, char** argv) {
     if (argc > 1) return IndependentFixtures(argv[1]) ? 0 : 1;
-    return Quotes() && QuoteLifecycle() && ScriptBridge() && Transitions() ? 0 : 1;
+    return Quotes() && QuoteLifecycle() && ScriptBridge() && ReusableDeliverySms() && Transitions() ? 0 : 1;
 }
