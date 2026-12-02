@@ -143,6 +143,52 @@ private final func KOVActivateDiscovered(journal: ref<JournalManager>, entry: wr
     Equals(journal.GetEntryState(entry), gameJournalEntryState.Active) ? 1 : 0);
 }
 
+// Use the browser's own LinkController and slot callbacks. Never replace
+// visible slots, change pagination, or depend on a third-party listener.
+@addMethod(WebPage)
+public final func KOVAddVacantHomeTile() -> Int32 {
+  let slot: Int32 = 1;
+  let vacant: Int32 = 0;
+  let address = "NETdir://kov.manufacturer";
+  while slot <= 60 {
+    let image = this.GetImageRef(this.GetRefName(this.HOME_IMAGE_NAME, slot));
+    let label = this.GetTextRef(this.GetRefName(this.HOME_TEXT_NAME, slot));
+    if inkWidgetRef.IsValid(image) && inkWidgetRef.IsValid(label) {
+      let controller = inkWidgetRef.GetController(image) as LinkController;
+      let textController = inkWidgetRef.GetController(label) as LinkController;
+      let visible = inkWidgetRef.IsVisible(image) || inkWidgetRef.IsVisible(label);
+      if visible && IsDefined(controller) && Equals(controller.GetLinkAddress(), address) { return slot; };
+      // A template can include dormant slots under hidden pages. Only use
+      // slots whose parents are visible in the currently rendered grid.
+      let iconWidget = inkWidgetRef.Get(image);
+      let textWidget = inkWidgetRef.Get(label);
+      if vacant == 0 && !visible && IsDefined(controller) && IsDefined(textController)
+        && this.KOVParentsVisible(iconWidget) && this.KOVParentsVisible(textWidget) {
+        vacant = slot;
+      };
+    };
+    slot += 1;
+  };
+  if vacant > 0 {
+    inkWidgetRef.SetInteractive(this.GetImageRef(this.GetRefName(this.HOME_IMAGE_NAME, vacant)), true);
+    inkWidgetRef.SetInteractive(this.GetTextRef(this.GetRefName(this.HOME_TEXT_NAME, vacant)), true);
+    this.SetSlot(vacant, "KOV Manufacturer", address,
+      r"base\\gameplay\\gui\\common\\icons\\attributes_icons.inkatlas", n"ico_tech");
+  };
+  return vacant;
+}
+
+@addMethod(WebPage)
+private final func KOVParentsVisible(widget: wref<inkWidget>) -> Bool {
+  if !IsDefined(widget) { return false; };
+  let parent = widget.GetParentWidget();
+  while IsDefined(parent) {
+    if !parent.IsVisible() { return false; };
+    parent = parent.GetParentWidget();
+  };
+  return true;
+}
+
 @wrapMethod(BrowserController)
 protected cb func OnPageSpawned(widget: ref<inkWidget>, userData: ref<IScriptable>) -> Bool {
   let result = wrappedMethod(widget, userData);
@@ -150,6 +196,10 @@ protected cb func OnPageSpawned(widget: ref<inkWidget>, userData: ref<IScriptabl
   if IsDefined(this.m_currentRequestedPage) && Equals(this.m_currentRequestedPage.GetAddress(), "NETdir://ncity.pub") {
     if IsDefined(this.m_gameController) {
       this.m_gameController.KOVCheckWebsite(this.m_gameController.GetJournalManager());
+    };
+    let web = widget.GetController() as WebPage;
+    if IsDefined(web) {
+      KOV_LogCommerce(0l, "netdir_home_native_slot", web.KOVAddVacantHomeTile());
     };
     let parent = widget as inkCompoundWidget;
     if IsDefined(parent) && IsDefined(this.m_currentPage) {
@@ -179,6 +229,7 @@ private cb func OnKOVShortcutReleased(event: ref<inkPointerEvent>) -> Bool {
 @wrapMethod(BrowserController)
 private final func LoadWebPage(const address: script_ref<String>) {
   if Equals(Deref(address), "NETdir://kov.manufacturer") {
+    KOV_LogCommerce(0l, "netdir_kov_route_requested", 1);
     this.KOVOpen();
   } else {
     this.KOVClose();
