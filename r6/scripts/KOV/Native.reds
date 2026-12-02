@@ -22,3 +22,4 @@ native func KOV_DiscardQuote(session: Int64, id: Int64) -> Bool;
 native func KOV_ConsumeQuote(session: Int64, id: Int64, funds: Int32) -> String;
 native func KOV_Transition(packed: Int64, event: Int32, attempt: Int64) -> Int64;
 native func KOV_ReportCommerceRecovery(id: Int64) -> Bool;
+native func KOV_LogCommerce(id: Int64, event: String, detail: Int32) -> Bool;

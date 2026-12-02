@@ -1,0 +1,5 @@
+journal:
+  - kov\manufacturer.journal
+localization:
+  onscreens:
+    en-us: kov\manufacturer.json

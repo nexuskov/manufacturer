@@ -127,13 +127,20 @@ private final func KOVDiscard() -> Void {
 }
 
 @addMethod(BrowserController)
+private final func KOVLocalized(key: String, fallback: String) -> String {
+  if Equals(key, "") { return fallback; };
+  let translated = GetLocalizedText(key);
+  return Equals(translated, "") || Equals(translated, key) ? fallback : translated;
+}
+
+@addMethod(BrowserController)
 private final func KOVRender() -> Void {
   let panel = this.kovPanel;
   if !IsDefined(panel) { return; };
   panel.RemoveAllChildren();
   this.KOVRow(panel, "KOV Manufacturer", "");
-  this.KOVRow(panel, "Catalogue", "catalogue");
-  this.KOVRow(panel, "Order history", "history");
+  this.KOVRow(panel, this.KOVLocalized("Mod-KOV-Manufacturer-Catalogue", "Catalogue"), "catalogue");
+  this.KOVRow(panel, this.KOVLocalized("Mod-KOV-Manufacturer-OrderHistory", "Order history"), "history");
   this.KOVRow(panel, "Return to NETdir", "close");
   if NotEquals(this.kovFeedback, "") { this.KOVRow(panel, this.kovFeedback, ""); };
   let store = this.KOVStore();
@@ -150,8 +157,10 @@ private final func KOVRender() -> Void {
   let row: Int32 = 0;
   let seen: array<String>;
   if NotEquals(this.kovSeries, "") {
-    this.KOVRow(panel, KOV_SeriesField(this.kovSeries, "name"), "");
-    this.KOVRow(panel, KOV_SeriesField(this.kovSeries, "description"), "");
+    this.KOVRow(panel, this.KOVLocalized(KOV_SeriesField(this.kovSeries, "nameLocKey"),
+      KOV_SeriesField(this.kovSeries, "name")), "");
+    this.KOVRow(panel, this.KOVLocalized(KOV_SeriesField(this.kovSeries, "descriptionLocKey"),
+      KOV_SeriesField(this.kovSeries, "description")), "");
   };
   while index < KOV_ProductCount() {
     let series = KOV_ProductField(index, "series");
@@ -188,8 +197,10 @@ private final func KOVRenderProduct(store: ref<KOVOrderStore>) -> Void {
   let index: Int32 = 0;
   while index < KOV_ProductCount() {
     if Equals(this.kovProduct, KOV_ProductField(index, "key")) {
-      this.KOVRow(this.kovPanel, KOV_ProductField(index, "name"), "");
-      this.KOVRow(this.kovPanel, KOV_ProductField(index, "description"), "");
+      this.KOVRow(this.kovPanel, this.KOVLocalized(KOV_ProductField(index, "nameLocKey"),
+        KOV_ProductField(index, "name")), "");
+      this.KOVRow(this.kovPanel, this.KOVLocalized(KOV_ProductField(index, "descriptionLocKey"),
+        KOV_ProductField(index, "description")), "");
       this.KOVRow(this.kovPanel, KOV_ProductField(index, "category") + " | " + IntToString(KOV_ProductPrice(index)) + " eddies", "");
       let quality = this.kovTier == 0 ? "Tier 5" : (this.kovTier == 1 ? "Tier 5+" : "Tier 5++");
       this.KOVRow(this.kovPanel, quality + " (change)", "tier");
@@ -228,6 +239,7 @@ private final func KOVRenderHistory(store: ref<KOVOrderStore>) -> Void {
     let status = store.HistoryStatus(i);
     let label = status >= 0 && status < ArraySize(labels) ? labels[status] : "Unavailable";
     this.KOVRow(this.kovPanel, store.HistoryLabel(i) + " | " + label, "");
+    if status == 9 { this.KOVRow(this.kovPanel, "Effect unconfirmed. This order will not retry automatically.", ""); };
     if status == 4 && store.LiveEnabled() && store.IsLiveOrder(i) {
       this.KOVRow(this.kovPanel, "Collect", "collect:" + IntToString(i));
     };

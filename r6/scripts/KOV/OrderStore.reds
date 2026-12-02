@@ -69,19 +69,21 @@ public class KOVLiveEffects {
     return IsDefined(player) && IsDefined(system) ? system.GetItemQuantity(player, MarketSystem.Money()) : -1;
   }
 
-  public static func Charge(game: GameInstance, price: Int32) -> Int32 {
+  public static func Charge(game: GameInstance, orderID: Int64, price: Int32) -> Int32 {
     let before = KOVLiveEffects.Funds(game);
     if price <= 0 || before < price { return -1; };
     let player = KOVLiveEffects.Player(game);
     let system = GameInstance.GetTransactionSystem(game);
     if !IsDefined(player) || !IsDefined(system) { return -1; };
+    KOV_LogCommerce(orderID, "payment_balance_before", before);
     let applied = system.RemoveItemByTDBID(player, t"Items.money", price);
     let after = system.GetItemQuantity(player, MarketSystem.Money());
+    KOV_LogCommerce(orderID, "payment_balance_after", after);
     if applied && after == before - price { return 1; };
     return 0;
   }
 
-  public static func Deliver(game: GameInstance, record: TweakDBID) -> Int32 {
+  public static func Deliver(game: GameInstance, orderID: Int64, record: TweakDBID) -> Int32 {
     if !KOVLiveEffects.Enabled() { return -1; };
     let player = KOVLiveEffects.Player(game);
     let system = GameInstance.GetTransactionSystem(game);
@@ -90,8 +92,10 @@ public class KOVLiveEffects {
     };
     let item = ItemID.FromTDBID(record);
     let before = system.GetItemQuantity(player, item);
+    KOV_LogCommerce(orderID, "collection_quantity_before", before);
     let applied = system.GiveItemByTDBID(player, record, 1);
     let after = system.GetItemQuantity(player, item);
+    KOV_LogCommerce(orderID, "collection_quantity_after", after);
     if applied && after > before && after - before == 1 { return 1; };
     return 0;
   }
@@ -367,16 +371,22 @@ public class KOVOrderStore extends ScriptableSystem {
     let now = this.Now();
     if now < 0l || this.nextOrderID >= 9223372036854775807l { return false; };
     let funds = KOVLiveEffects.Funds(this.GetGameInstance());
-    if funds < 0 || !this.HasDeliveryMessage(this.nextOrderID) { return false; };
+    if funds < 0 || !this.HasDeliveryMessage() { return false; };
     let wire = KOV_ConsumeQuote(this.session, id, funds);
+    if Equals(wire, "") { KOV_LogCommerce(0l, "quote_rejected", 0); return false; };
     let order = KOVStoredOrder.FromQuote(wire, this.nextOrderID, now);
     if !IsDefined(order) || !order.Apply(KOVCommerceEvent.BeginCharge, false) { return false; };
     ArrayPush(this.orders, order);
     this.nextOrderID += 1l;
 
-    let effect = KOVLiveEffects.Charge(this.GetGameInstance(), order.Price());
+    KOV_LogCommerce(order.ID(), "payment_intent", order.Price());
+    let effect = KOVLiveEffects.Charge(this.GetGameInstance(), order.ID(), order.Price());
+    KOV_LogCommerce(order.ID(), "payment_result", effect);
     if effect == 1 {
-      order.Apply(KOVCommerceEvent.ChargeConfirmed, true);
+      if !order.Apply(KOVCommerceEvent.ChargeConfirmed, true) {
+        this.Recover(order);
+        return false;
+      };
       this.Schedule(order, now);
       return true;
     };
@@ -392,7 +402,9 @@ public class KOVOrderStore extends ScriptableSystem {
   private final func Schedule(order: ref<KOVStoredOrder>, now: Int64) -> Void {
     if order.Progress() == 1 { order.Apply(KOVCommerceEvent.StartProcessing, false); };
     if order.Progress() == 2 { order.Apply(KOVCommerceEvent.Dispatch, false); };
-    if order.Progress() == 3 && now >= order.Due() { order.Apply(KOVCommerceEvent.Ready, false); };
+    if order.Progress() == 3 && now >= order.Due() && order.Apply(KOVCommerceEvent.Ready, false) {
+      KOV_LogCommerce(order.ID(), "delivery_ready", 0);
+    };
   }
 
   private final func Recover(order: ref<KOVStoredOrder>) -> Void {
@@ -430,9 +442,12 @@ public class KOVOrderStore extends ScriptableSystem {
     if !IsDefined(TweakDBInterface.GetItemRecord(record)) { return false; };
     if !order.Apply(KOVCommerceEvent.BeginCollection, false) { return false; };
     this.busy = true;
-    let effect = KOVLiveEffects.Deliver(this.GetGameInstance(), record);
+    KOV_LogCommerce(order.ID(), "collection_intent", 1);
+    let effect = KOVLiveEffects.Deliver(this.GetGameInstance(), order.ID(), record);
+    KOV_LogCommerce(order.ID(), "collection_result", effect);
+    let collected = effect == 1 && order.Apply(KOVCommerceEvent.CollectionConfirmed, true);
     if effect == 1 {
-      order.Apply(KOVCommerceEvent.CollectionConfirmed, true);
+      if !collected { this.Recover(order); };
     } else {
       if effect == -1 {
         order.Apply(KOVCommerceEvent.CollectionNotApplied, true);
@@ -441,7 +456,7 @@ public class KOVOrderStore extends ScriptableSystem {
       };
     };
     this.busy = false;
-    return effect == 1;
+    return collected;
   }
 
   private final func QueueDelivery() -> Void {
@@ -479,18 +494,13 @@ public class KOVOrderStore extends ScriptableSystem {
     if pending { this.QueueDelivery(); };
   }
 
-  private final func DeliveryMessagePath(id: Int64) -> String {
-    return s"contacts/kov_manufacturer/deliveries/order_\(id)";
-  }
-
-  private final func HasDeliveryMessage(id: Int64) -> Bool {
+  private final func HasDeliveryMessage() -> Bool {
     let journal = GameInstance.GetJournalManager(this.GetGameInstance());
     if !IsDefined(journal) { return false; };
-    let message = journal.GetEntryByString(this.DeliveryMessagePath(id), "gameJournalPhoneMessage");
+    let message = journal.GetEntryByString("contacts/kov_manufacturer/deliveries/ready", "gameJournalPhoneMessage");
     if !IsDefined(message) { return false; };
     let thread = journal.GetParentEntry(message) as JournalPhoneConversation;
-    return IsDefined(thread) && IsDefined(journal.GetParentEntry(thread) as JournalContact)
-      && NotEquals(journal.GetEntryState(message), gameJournalEntryState.Active);
+    return IsDefined(thread) && IsDefined(journal.GetParentEntry(thread) as JournalContact);
   }
 
   private final func NotifyDelivery(order: ref<KOVStoredOrder>) -> Bool {
@@ -500,7 +510,7 @@ public class KOVOrderStore extends ScriptableSystem {
     if !IsDefined(journal) { return false; };
     let contactPath = "contacts/kov_manufacturer";
     let threadPath = contactPath + "/deliveries";
-    let messagePath = this.DeliveryMessagePath(order.ID());
+    let messagePath = threadPath + "/ready";
     let contact = journal.GetEntryByString(contactPath, "gameJournalContact");
     let thread = journal.GetEntryByString(threadPath, "gameJournalPhoneConversation");
     let message = journal.GetEntryByString(messagePath, "gameJournalPhoneMessage");
@@ -511,11 +521,19 @@ public class KOVOrderStore extends ScriptableSystem {
     if NotEquals(journal.GetEntryState(thread), gameJournalEntryState.Active) {
       journal.ChangeEntryState(threadPath, "gameJournalPhoneConversation", gameJournalEntryState.Active, JournalNotifyOption.DoNotNotify);
     };
-    if NotEquals(journal.GetEntryState(message), gameJournalEntryState.Active) {
-      journal.ChangeEntryState(messagePath, "gameJournalPhoneMessage", gameJournalEntryState.Active, JournalNotifyOption.Notify);
-    };
-    if NotEquals(journal.GetEntryState(message), gameJournalEntryState.Active) { return false; };
+    if NotEquals(journal.GetEntryState(contact), gameJournalEntryState.Active)
+      || NotEquals(journal.GetEntryState(thread), gameJournalEntryState.Active) { return false; };
+
+    // Claim before changing the shared journal entry. If the result is ambiguous,
+    // the order remains ready in NETdir and we never replay this order's SMS.
     order.MarkDeliveryNotified();
+    if Equals(journal.GetEntryState(message), gameJournalEntryState.Active)
+      && !journal.ChangeEntryState(messagePath, "gameJournalPhoneMessage", gameJournalEntryState.Inactive, JournalNotifyOption.DoNotNotify) {
+      KOV_LogCommerce(order.ID(), "sms_reset_failed", 0);
+      return true;
+    };
+    let notified = journal.ChangeEntryState(messagePath, "gameJournalPhoneMessage", gameJournalEntryState.Active, JournalNotifyOption.Notify);
+    KOV_LogCommerce(order.ID(), notified ? "sms_requested" : "sms_result_unknown", 0);
     return true;
   }
 

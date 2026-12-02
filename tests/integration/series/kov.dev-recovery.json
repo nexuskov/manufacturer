@@ -1,0 +1,22 @@
+{
+  "id": "kov.dev-recovery",
+  "name": "Recovery Development",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "minimumCoreVersion": "0.1.0",
+  "products": [
+    {
+      "id": "sample",
+      "name": "Recovery Sample",
+      "category": "Development",
+      "price": 90,
+      "iconic": false,
+      "flagship": true,
+      "records": {
+        "5": "Items.FirstAidWhiffV0",
+        "5+": "Items.FirstAidWhiffV0",
+        "5++": "Items.FirstAidWhiffV0"
+      }
+    }
+  ]
+}

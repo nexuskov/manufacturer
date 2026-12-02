@@ -1,0 +1,60 @@
+{
+  "Header": {
+    "WolvenKitVersion": "9.1.1",
+    "WKitJsonVersion": "0.0.9",
+    "DataType": "CR2W",
+    "ArchiveFileName": "kov/manufacturer.json"
+  },
+  "Data": {
+    "Version": 195,
+    "BuildVersion": 0,
+    "RootChunk": {
+      "$type": "JsonResource",
+      "cookingPlatform": "PLATFORM_PC",
+      "root": {
+        "HandleId": "0",
+        "Data": {
+          "$type": "localizationPersistenceOnScreenEntries",
+          "entries": [
+            {
+              "$type": "localizationPersistenceOnScreenEntry",
+              "femaleVariant": "KOV Manufacturer",
+              "maleVariant": "",
+              "primaryKey": "0",
+              "secondaryKey": "Mod-KOV-Manufacturer-Contact"
+            },
+            {
+              "$type": "localizationPersistenceOnScreenEntry",
+              "femaleVariant": "Order deliveries",
+              "maleVariant": "",
+              "primaryKey": "0",
+              "secondaryKey": "Mod-KOV-Manufacturer-Deliveries"
+            },
+            {
+              "$type": "localizationPersistenceOnScreenEntry",
+              "femaleVariant": "Your KOV order is ready for collection. Visit KOV Manufacturer on NETdir and open Order history.",
+              "maleVariant": "",
+              "primaryKey": "0",
+              "secondaryKey": "Mod-KOV-Manufacturer-DeliveryReady"
+            },
+            {
+              "$type": "localizationPersistenceOnScreenEntry",
+              "femaleVariant": "Order history",
+              "maleVariant": "",
+              "primaryKey": "0",
+              "secondaryKey": "Mod-KOV-Manufacturer-OrderHistory"
+            },
+            {
+              "$type": "localizationPersistenceOnScreenEntry",
+              "femaleVariant": "Catalogue",
+              "maleVariant": "",
+              "primaryKey": "0",
+              "secondaryKey": "Mod-KOV-Manufacturer-Catalogue"
+            }
+          ]
+        }
+      }
+    },
+    "EmbeddedFiles": []
+  }
+}

@@ -6,6 +6,7 @@ on:
       - 'src/**'
       - 'tests/**'
       - 'r6/**'
+      - 'resources/KOV/**'
       - 'CMakeLists.txt'
       - 'CMakePresets.json'
       - 'tools/package_core.py'

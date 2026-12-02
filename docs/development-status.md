@@ -52,4 +52,10 @@ The tester confirmed repeated simulated checkout and collection through funds ex
 
 ## NETdir integration in progress
 
-Core now includes vanilla NETdir hooks for the KOV directory, series list, product details, quotes and save-backed order history. The existing Core store owns the staged real-effect adapters and game-time delivery callback. Live effects are disabled. The delivery notifier only activates an existing KOV journal entry. A cooked KOV journal resource and verified registration path are still required. No runtime NETdir, real-effect, SMS or save-isolation result is claimed. See the [consolidated acceptance procedure](netdir-integration.md).
+Core now includes vanilla NETdir hooks for the KOV directory, series list, product details, quotes and save-backed order history. The existing Core store owns the staged real-effect adapters and game-time delivery callback. Live effects are disabled. The delivery notifier only activates an existing KOV journal entry. The ArchiveXL integration and cooked KOV resources are described below. No runtime NETdir, real-effect, SMS or save-isolation result is claimed. See the [consolidated acceptance procedure](netdir-integration.md).
+
+## ArchiveXL delivery integration
+
+The original KOV contact, delivery conversation and English localization were authored in the checked-in [WolvenKit project](../resources/KOV/README.md), cooked with CLI 9.1.1, then extracted and decoded to validate the archive. ArchiveXL registers the resources. The fixed per-order SMS slot scheme was removed. Core uses a reusable message ID with a persistent attempt claim on each order. Two independently registered development manifests now exercise the same native quote service in the regression suite. They remain outside production ZIP inputs.
+
+Order diagnostics cover payment and collection intents and results, ready transitions, SMS outcomes and recovery. Confirmations now require successful state transitions before reporting success. Real effects remain locked pending the existing safety gate. In-game ArchiveXL registration, SMS deduplication, NETdir, world-state reconciliation and save isolation remain explicitly unverified.

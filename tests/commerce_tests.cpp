@@ -190,8 +190,30 @@ bool Transitions() {
     CHECK(!Advance(corrupt, A::Ready) && corrupt.state == S::InTransit);
     return true;
 }
+bool IndependentFixtures(const std::filesystem::path& directory) {
+    Catalogue catalogue;
+    CHECK(catalogue.Discover(directory).empty());
+    CHECK(catalogue.Count() == 2);
+    CHECK(catalogue.GetSeries("kov.dev-vitality") != nullptr);
+    CHECK(catalogue.GetSeries("kov.dev-recovery") != nullptr);
+    CHECK(catalogue.Validate(0, true) && catalogue.Validate(1, true));
+
+    QuoteBook book;
+    CHECK(book.Attach(1));
+    auto vitality = book.Issue(catalogue, "kov.dev-vitality/sample", 0);
+    auto recovery = book.Issue(catalogue, "kov.dev-recovery/sample", 2);
+    CHECK(vitality.quote && recovery.quote && vitality.id != recovery.id);
+    CHECK(vitality.quote->record == "Items.HealthBooster" && vitality.quote->price == 120);
+    CHECK(recovery.quote->record == "Items.FirstAidWhiffV0" && recovery.quote->price == 90);
+    CHECK(book.Consume(catalogue, 1, recovery.id, 89).error == QuoteError::InsufficientFunds);
+    CHECK(book.Consume(catalogue, 1, recovery.id, 90).quote == recovery.quote);
+    CHECK(book.Consume(catalogue, 1, recovery.id, 90).error == QuoteError::UnknownQuote);
+    CHECK(book.Consume(catalogue, 1, vitality.id, 120).quote == vitality.quote);
+    return true;
+}
 }
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc > 1) return IndependentFixtures(argv[1]) ? 0 : 1;
     return Quotes() && QuoteLifecycle() && ScriptBridge() && Transitions() ? 0 : 1;
 }

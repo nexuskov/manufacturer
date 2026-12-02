@@ -35,4 +35,6 @@ if(BUILD_TESTING)
   add_executable(kov_commerce_tests tests/commerce_tests.cpp)
   target_link_libraries(kov_commerce_tests PRIVATE kov_commerce)
   add_test(NAME commerce COMMAND kov_commerce_tests)
+  add_test(NAME independent-series COMMAND kov_commerce_tests
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/series")
 endif()

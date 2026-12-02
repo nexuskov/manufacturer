@@ -11,3 +11,5 @@ Follow the phase order in [the roadmap](docs/roadmap.md) and update [development
 - Future series register declaratively with existing Core builds. Keep product identities, content, and assets outside the manufacturer implementation.
 - Keep currency and inventory mutations behind the verified safety gate. Preserve ambiguous outcomes for recovery. Consolidate manual verification into a single end-to-end game playtest.
 - Keep fixtures out of production packages. Downloadable builds are single game-root ZIP files.
+
+ArchiveXL is permitted for journal registration, localization and custom resources. Use WolvenKit or WolvenKit CLI to author and cook KOV-owned resources. Keep commerce and delivery in Core.

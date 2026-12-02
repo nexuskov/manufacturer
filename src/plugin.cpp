@@ -211,6 +211,18 @@ void ReportCommerceRecovery(IScriptable*, CStackFrame* frame, bool* out, std::in
     Log("KOV_RECOVERY_REQUIRED uncertain effect for order " + std::to_string(id), true);
     if (out) *out = true;
 }
+void LogCommerce(IScriptable*, CStackFrame* frame, bool* out, std::int64_t) {
+    std::int64_t id{};
+    CString event;
+    std::int32_t detail{};
+    RED4ext::GetParameter(frame, &id);
+    RED4ext::GetParameter(frame, &event);
+    RED4ext::GetParameter(frame, &detail);
+    frame->code++;
+    Log("KOV_COMMERCE event=" + std::string(event.c_str()) + " order=" + std::to_string(id)
+        + " detail=" + std::to_string(detail));
+    if (out) *out = true;
+}
 void RegisterTypes() {}
 void PostRegisterTypes() {
     auto* rtti=RED4ext::CRTTISystem::Get(); if(!rtti)return;
@@ -246,6 +258,7 @@ void PostRegisterTypes() {
     KOV_BIND("ConsumeQuote", ConsumeQuote, "String", {"Int64","session"}, {"Int64","id"}, {"Int32","funds"});
     KOV_BIND("Transition", Transition, "Int64", {"Int64","packed"}, {"Int32","event"}, {"Int64","attempt"});
     KOV_BIND("ReportCommerceRecovery", ReportCommerceRecovery, "Bool", {"Int64","id"});
+    KOV_BIND("LogCommerce", LogCommerce, "Bool", {"Int64","id"}, {"String","event"}, {"Int32","detail"});
 #undef KOV_BIND
 }
 }

@@ -33,6 +33,17 @@ def main():
         "red4ext/plugins/KOV/KOV.dll": dll,
         "red4ext/plugins/KOV/LICENSE": (ROOT / "LICENSE").read_bytes(),
     }
+    resources = {
+        "archive/pc/mod/KOV.archive": ROOT / "resources/KOV/cooked/KOV.archive",
+        "archive/pc/mod/KOV.archive.xl": ROOT / "resources/KOV/source/resources/archive/pc/mod/KOV.archive.xl",
+    }
+    for destination, source in resources.items():
+        data = source.read_bytes()
+        if not data:
+            raise ValueError(f"empty KOV resource: {source}")
+        files[destination] = data
+    if not files["archive/pc/mod/KOV.archive"].startswith(b"RDAR"):
+        raise ValueError("KOV.archive has an invalid REDengine archive header")
     for script in sorted((ROOT / "r6/scripts/KOV").rglob("*.reds")):
         files[script.relative_to(ROOT).as_posix()] = script.read_bytes()
     for name in ("Native.reds", "CatalogueSystem.reds", "OrderStore.reds", "NETdir.reds"):
