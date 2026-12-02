@@ -1,0 +1,23 @@
+# Development status
+
+## Phase 00 — Audit and contracts
+
+Preserved the existing native catalogue, manifest discovery, RED4ext bridge, and attach-time TweakDB validation. Reviewed MURDERBUX's strict compiler foundation, M1 Arc's Windows pipeline, and CP2077's package checks. The research repositories remain independent of KOV runtime.
+
+`AGENTS.md`, `architecture.md`, `roadmap.md`, `registration.md`, `compatibility.md` and `testing.md` define ownership, stable keys, the planned save/order lifecycle, and validation procedures.
+
+## Phase 01 — Build and compiler infrastructure
+
+`CMakeLists.txt` pins the JSON dependency by commit. `CMakePresets.json` defines Linux and Windows x64 builds. The native workflow keeps path filters and cancels superseded runs. `tools/package_core.py` validates the PE x64 DLL header, checks ZIP members and contents, and prints file hashes. Its valid-header and invalid-input fixtures exercised archive layout and rejection. Windows CI must validate a real build and ZIP.
+
+`tools/validate_scripts.py` ran strict lint and compilation on the actual Core scripts with REDscript CLI 1.0.2. Both reported zero warnings and errors. The test used the MURDERBUX reference bundle with SHA-256 `b78043064ae90fb80861b0d885d1c8dbcd22070f1db71f20664d19f2d83c4aac`. Its game version needs independent confirmation. The missing-bundle test failed as expected.
+
+## Phases 02 and 03 — Registration and catalogue foundation
+
+`series-manifest-v1.schema.json`, `src/catalogue.*`, `src/plugin.cpp` and `r6/scripts/KOV` extend the existing v1 contract with optional presentation metadata, stable-key filtering, generic categories, flagship flags, and fail-closed requirement handling. Core bounds manifest reads and clears record availability on script-system detach. Regression tests in `tests/catalogue_tests.cpp` cover compatibility with the earlier manifest, unrelated series, collisions, reused quality records, fallback names, category filtering, and unsupported requirements. The Linux catalogue regression passed.
+
+Verify DLL loading, registration, and availability across game save transitions using the [runtime smoke procedure](testing.md). Localization and artwork metadata await storefront resolution, and nonempty requirements remain unsupported until Core has verified evaluators.
+
+## Next milestone
+
+Phase 04 is the save-bound order store. The delivery research reference demonstrates persistent fields on a ScriptableSystem. Verify the supported lifecycle and persistence with two saves, an older-save load and a game restart before connecting payments. Checkout, delivery, storefront, independent-series acceptance and release are still pending.

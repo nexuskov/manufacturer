@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "KOV series manifest API 1",
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "version",
+    "apiVersion",
+    "minimumCoreVersion",
+    "products"
+  ],
+  "properties": {
+    "description": {
+      "type": "string",
+      "maxLength": 2048
+    },
+    "nameLocKey": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "descriptionLocKey": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "artwork": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "displayOrder": {
+      "type": "integer",
+      "minimum": -100000,
+      "maximum": 100000,
+      "default": 0
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^kov\\.[A-Za-z0-9._-]{0,92}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "branding": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "version": {
+      "$ref": "#/$defs/version"
+    },
+    "apiVersion": {
+      "const": 1
+    },
+    "minimumCoreVersion": {
+      "$ref": "#/$defs/version"
+    },
+    "requiredCapabilities": {
+      "$ref": "#/$defs/requirements"
+    },
+    "products": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 256,
+      "items": {
+        "$ref": "#/$defs/product"
+      }
+    }
+  },
+  "$defs": {
+    "token": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,96}$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5}$"
+    },
+    "requirements": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/token"
+      }
+    },
+    "product": {
+      "type": "object",
+      "required": [
+        "id",
+        "category",
+        "price",
+        "iconic",
+        "records"
+      ],
+      "properties": {
+        "description": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "nameLocKey": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "descriptionLocKey": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "artwork": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "displayOrder": {
+          "type": "integer",
+          "minimum": -100000,
+          "maximum": 100000,
+          "default": 0
+        },
+        "id": {
+          "$ref": "#/$defs/token"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "category": {
+          "$ref": "#/$defs/token"
+        },
+        "price": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000000
+        },
+        "iconic": {
+          "type": "boolean"
+        },
+        "flagship": {
+          "type": "boolean",
+          "default": false
+        },
+        "records": {
+          "type": "object",
+          "required": [
+            "5",
+            "5+",
+            "5++"
+          ],
+          "properties": {
+            "5": {
+              "type": "string",
+              "pattern": "^Items\\.[A-Za-z0-9._-]{0,90}$"
+            },
+            "5+": {
+              "type": "string",
+              "pattern": "^Items\\.[A-Za-z0-9._-]{0,90}$"
+            },
+            "5++": {
+              "type": "string",
+              "pattern": "^Items\\.[A-Za-z0-9._-]{0,90}$"
+            }
+          }
+        },
+        "requiredCapabilities": {
+          "$ref": "#/$defs/requirements"
+        },
+        "requiredGameContent": {
+          "$ref": "#/$defs/requirements"
+        },
+        "availabilityRequirements": {
+          "$ref": "#/$defs/requirements"
+        },
+        "purchaseRestrictions": {
+          "$ref": "#/$defs/requirements"
+        }
+      }
+    }
+  }
+}

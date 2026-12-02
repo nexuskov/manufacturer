@@ -40,8 +40,35 @@ void Field(IScriptable*,CStackFrame* f,CString* out,std::int64_t) {
         if(k=="key")value=p->key.c_str(); else if(k=="series")value=p->series.c_str();
         else if(k=="seriesName")value=p->seriesName.c_str(); else if(k=="code")value=p->code.c_str();
         else if(k=="category")value=p->category.c_str();
+        else if(k=="name")value=p->presentation.name.c_str();
+        else if(k=="description")value=p->presentation.description.c_str();
+        else if(k=="nameLocKey")value=p->presentation.nameLocKey.c_str();
+        else if(k=="descriptionLocKey")value=p->presentation.descriptionLocKey.c_str();
+        else if(k=="artwork")value=p->presentation.artwork.c_str();
+        else if(k=="unavailableReason")value=p->unavailableReason.c_str();
+        else if(k=="flagship")value=p->flagship?"true":"false";
     }
     if(out)*out=CString(value);
+}
+void SeriesField(IScriptable*, CStackFrame* frame, CString* out, std::int64_t) {
+    CString id, field;
+    RED4ext::GetParameter(frame, &id);
+    RED4ext::GetParameter(frame, &field);
+    frame->code++;
+    std::scoped_lock lock(guard);
+    const auto* series = catalogue.GetSeries(id.c_str());
+    const std::string key = field.c_str();
+    const char* value = "";
+    if (series) {
+        if (key == "name") value = series->presentation.name.c_str();
+        else if (key == "description") value = series->presentation.description.c_str();
+        else if (key == "nameLocKey") value = series->presentation.nameLocKey.c_str();
+        else if (key == "descriptionLocKey") value = series->presentation.descriptionLocKey.c_str();
+        else if (key == "artwork") value = series->presentation.artwork.c_str();
+        else if (key == "branding") value = series->branding.c_str();
+        else if (key == "version") value = series->version.c_str();
+    }
+    if (out) *out = CString(value);
 }
 void Price(IScriptable*,CStackFrame* f,std::int32_t* out,std::int64_t) {
     std::int32_t i=0; RED4ext::GetParameter(f,&i); f->code++; std::scoped_lock lock(guard); const auto* p=catalogue.At(i); if(out)*out=p?p->price:0;
@@ -61,7 +88,14 @@ void Reset(IScriptable*,CStackFrame* f,bool* out,std::int64_t) {
 void Validate(IScriptable*,CStackFrame* f,bool* out,std::int64_t) {
     std::int32_t i=0; bool valid=false; RED4ext::GetParameter(f,&i); RED4ext::GetParameter(f,&valid); f->code++;
     std::scoped_lock lock(guard); bool ok=catalogue.Validate(i,valid);
-    if(ok) Log("KOV product "+catalogue.At(i)->key+(valid?": records resolved":": missing item record"),!valid);
+    if (ok) {
+        const auto& product = *catalogue.At(i);
+        if (!product.unavailableReason.empty()) {
+            Log("KOV_CAPABILITY_MISSING " + product.key + ": " + product.unavailableReason, true);
+        } else if (!valid) {
+            Log("KOV_PRODUCT_UNAVAILABLE " + product.key + ": missing item record", true);
+        }
+    }
     if(out)*out=ok;
 }
 void Report(IScriptable*,CStackFrame* f,bool* out,std::int64_t) {
@@ -84,6 +118,7 @@ void PostRegisterTypes() {
     KOV_BIND("AvailableCount",AvailableCount,"Int32");
     KOV_BIND("ProductRecord",Record,"String",{"Int32","index"},{"Int32","tier"});
     KOV_BIND("ProductField",Field,"String",{"Int32","index"},{"String","field"});
+    KOV_BIND("SeriesField",SeriesField,"String",{"String","id"},{"String","field"});
     KOV_BIND("ProductPrice",Price,"Int32",{"Int32","index"});
     KOV_BIND("ProductIconic",Iconic,"Bool",{"Int32","index"});
     KOV_BIND("ProductAvailable",Available,"Bool",{"Int32","index"});
@@ -100,7 +135,7 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(RED4ext::v1::PluginHandle handle,RED4ext
         pluginHandle=handle; api=sdk;
         auto root=Directory(); if(root.empty())return false;
         Log(std::string("KOV Core ")+kov::Version+" loading (API 1)");
-        for(const auto& error:catalogue.Discover(root/L"series")) Log(error,true);
+        for(const auto& error:catalogue.Discover(root/L"series")) Log("KOV_REGISTRATION_FAILED " + error, true);
         Log("Discovered "+std::to_string(catalogue.Count())+" products; awaiting game record validation");
         auto* rtti=RED4ext::CRTTISystem::Get(); if(!rtti)return false;
         rtti->AddRegisterCallback(RegisterTypes);

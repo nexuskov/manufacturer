@@ -1,0 +1,26 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "linux-dev",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/linux-dev",
+      "cacheVariables": { "BUILD_TESTING": "ON", "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "windows-x64",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build/windows-x64",
+      "cacheVariables": { "BUILD_TESTING": "ON" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "linux-dev", "configurePreset": "linux-dev" },
+    { "name": "windows-x64", "configurePreset": "windows-x64", "configuration": "Release" }
+  ],
+  "testPresets": [
+    { "name": "linux-dev", "configurePreset": "linux-dev", "execution": { "noTestsAction": "error" }, "output": { "outputOnFailure": true } },
+    { "name": "windows-x64", "configurePreset": "windows-x64", "configuration": "Release", "execution": { "noTestsAction": "error" }, "output": { "outputOnFailure": true } }
+  ]
+}

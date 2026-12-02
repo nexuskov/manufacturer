@@ -27,12 +27,40 @@ bool version(const std::string& s, std::array<int,3>& v) {
     }
     return pos==s.size();
 }
-const std::set<std::string> categories{
-    "FrontalCortex","OperatingSystem","Arms","Face","Skeleton","Hands",
-    "NervousSystem","CirculatorySystem","IntegumentarySystem","Legs"
-};
 void require(bool ok,const char* message) { if(!ok) throw std::runtime_error(message); }
+std::string optionalText(const json& entry, const char* field, std::size_t limit) {
+    const auto value = entry.find(field);
+    if (value == entry.end() || !value->is_string()) return {};
+    auto text = value->get<std::string>();
+    if (text.size() > limit || std::any_of(text.begin(), text.end(),
+            [](unsigned char ch) { return ch < 32; })) return {};
+    return text;
 }
+Presentation presentation(const json& entry, std::string name) {
+    Presentation result;
+    result.name = std::move(name);
+    result.description = optionalText(entry, "description", 2048);
+    result.nameLocKey = optionalText(entry, "nameLocKey", 128);
+    result.descriptionLocKey = optionalText(entry, "descriptionLocKey", 128);
+    result.artwork = optionalText(entry, "artwork", 256);
+    const auto order = entry.find("displayOrder");
+    if (order != entry.end() && order->is_number_integer() && *order <= 100000 &&
+        (order->is_number_unsigned() || *order >= -100000)) {
+        result.displayOrder = order->get<std::int32_t>();
+    }
+    return result;
+}
+bool hasRequirements(const json& entry, const char* field) {
+    const auto values = entry.find(field);
+    if (values == entry.end()) return false;
+    require(values->is_array(), "requirements must be arrays");
+    for (const auto& value : *values) {
+        require(value.is_string() && token(value.get<std::string>()), "invalid requirement identifier");
+    }
+    return !values->empty();
+}
+}
+
 bool Catalogue::Register(const nlohmann::json& m,std::string& error) {
     try {
         require(m.is_object(),"manifest must be an object");
@@ -41,10 +69,13 @@ bool Catalogue::Register(const nlohmann::json& m,std::string& error) {
         const auto name=m.at("name").get<std::string>();
         require(token(id)&&id.starts_with("kov."),"invalid series ID");
         require(!name.empty()&&name.size()<=128&&std::none_of(name.begin(),name.end(),[](unsigned char c){return c<32;}),"invalid series name");
-        require(std::find(series_.begin(),series_.end(),id)==series_.end(),"duplicate series ID");
+        require(!GetSeries(id),"duplicate series ID");
+        require(!hasRequirements(m, "requiredCapabilities"), "unsupported required series capability");
+        Series series{id, m.at("version").get<std::string>(), m.at("minimumCoreVersion").get<std::string>(),
+                      optionalText(m, "branding", 128), presentation(m, name)};
         std::array<int,3> min{},ver{},current{};
-        require(version(m.at("version").get<std::string>(),ver),"invalid series version");
-        require(version(m.at("minimumCoreVersion").get<std::string>(),min)&&version(Version,current)&&min<=current,"incompatible minimum Core version");
+        require(version(series.version,ver),"invalid series version");
+        require(version(series.minimumCoreVersion,min)&&version(Version,current)&&min<=current,"incompatible minimum Core version");
         const auto& entries=m.at("products");
         require(entries.is_array()&&!entries.empty()&&entries.size()<=256&&products_.size()+entries.size()<=4096,"invalid product count");
         std::vector<Product> pending;
@@ -61,11 +92,21 @@ bool Catalogue::Register(const nlohmann::json& m,std::string& error) {
             p.key=id+"/"+p.code;
             require(keys.insert(p.key).second,"duplicate product ID");
             p.category=entry.at("category").get<std::string>();
-            require(categories.contains(p.category),"invalid cyberware category");
+            require(token(p.category),"invalid category identifier");
+            auto productName = optionalText(entry, "name", 128);
+            p.presentation = presentation(entry, productName.empty() ? p.code : std::move(productName));
+            const auto flagship = entry.find("flagship");
+            p.flagship = flagship != entry.end() && flagship->is_boolean() && flagship->get<bool>();
+            for (const auto field : {"requiredCapabilities", "requiredGameContent",
+                                     "availabilityRequirements", "purchaseRestrictions"}) {
+                if (hasRequirements(entry, field) && p.unavailableReason.empty()) {
+                    p.unavailableReason = std::string("unsupported requirements: ") + field;
+                }
+            }
             require(entry.at("price").is_number_integer(),"price must be an integer");
-            const auto price=entry.at("price").get<std::int64_t>();
-            require(price>0&&price<=100000000,"price outside supported range");
-            p.price=static_cast<std::int32_t>(price);
+            const auto& price = entry.at("price");
+            require(price > 0 && price <= 100000000,"price outside supported range");
+            p.price = price.get<std::int32_t>();
             p.iconic=entry.at("iconic").get<bool>();
             const auto& variants=entry.at("records");
             p.records={variants.at("5").get<std::string>(),variants.at("5+").get<std::string>(),variants.at("5++").get<std::string>()};
@@ -81,7 +122,7 @@ bool Catalogue::Register(const nlohmann::json& m,std::string& error) {
         // Publish only after every product has passed validation.
         products_.reserve(products_.size()+pending.size());
         series_.reserve(series_.size()+1);
-        series_.push_back(id);
+        series_.push_back(std::move(series));
         for(auto& product:pending) products_.push_back(std::move(product));
         error.clear();
         return true;
@@ -107,11 +148,18 @@ std::vector<std::string> Catalogue::Discover(const std::filesystem::path& root) 
     std::sort(paths.begin(),paths.end());
     for(const auto& path:paths) {
         try {
-            const auto size=std::filesystem::file_size(path);
-            require(size>0&&size<=256*1024,"manifest size outside limits");
-            std::ifstream stream(path,std::ios::binary);
-            require(static_cast<bool>(stream),"cannot open manifest");
-            auto m=json::parse(stream);
+            constexpr std::size_t maxBytes = 256 * 1024;
+            std::ifstream stream(path, std::ios::binary);
+            require(static_cast<bool>(stream), "cannot open manifest");
+            std::string input(maxBytes + 1, '\0');
+            stream.read(input.data(), static_cast<std::streamsize>(input.size()));
+            require(stream.eof() && !stream.bad() && stream.gcount() > 0,
+                    "manifest unreadable or larger than 256 KiB");
+            input.resize(static_cast<std::size_t>(stream.gcount()));
+            auto m = json::parse(input, [](int depth, json::parse_event_t, json&) {
+                require(depth <= 32, "manifest nested too deeply");
+                return true;
+            });
             std::string error;
             if(!Register(m,error)) errors.push_back(path.filename().string()+": "+error);
         } catch(const std::exception& e) { errors.push_back(path.filename().string()+": "+e.what()); }
@@ -119,6 +167,28 @@ std::vector<std::string> Catalogue::Discover(const std::filesystem::path& root) 
     return errors;
 }
 const Product* Catalogue::At(int i) const { return i>=0&&static_cast<std::size_t>(i)<products_.size()?&products_[i]:nullptr; }
+const Series* Catalogue::GetSeries(const std::string& id) const {
+    const auto found = std::find_if(series_.begin(), series_.end(), [&](const Series& series) {
+        return series.id == id;
+    });
+    return found == series_.end() ? nullptr : &*found;
+}
+std::vector<std::string> Catalogue::List(const std::string& series, const std::string& category) const {
+    std::vector<const Product*> matches;
+    for (const auto& product : products_) {
+        if ((series.empty() || product.series == series) &&
+            (category.empty() || product.category == category)) matches.push_back(&product);
+    }
+    std::sort(matches.begin(), matches.end(), [](const Product* left, const Product* right) {
+        if (left->presentation.displayOrder != right->presentation.displayOrder)
+            return left->presentation.displayOrder < right->presentation.displayOrder;
+        return left->key < right->key;
+    });
+    std::vector<std::string> keys;
+    keys.reserve(matches.size());
+    for (const auto* product : matches) keys.push_back(product->key);
+    return keys;
+}
 int Catalogue::Count() const { return static_cast<int>(products_.size()); }
 int Catalogue::AvailableCount() const { return static_cast<int>(std::count_if(products_.begin(),products_.end(),[](const Product& p){return p.available;})); }
 std::string Catalogue::Find(const std::string& record) const {
@@ -127,7 +197,7 @@ std::string Catalogue::Find(const std::string& record) const {
 }
 bool Catalogue::Validate(int index,bool available) {
     if(!At(index)) return false;
-    products_[index].available=available;
+    products_[index].available=available && products_[index].unavailableReason.empty();
     return true;
 }
 void Catalogue::ResetAvailability() { for(auto& p:products_) p.available=false; }

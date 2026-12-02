@@ -4,6 +4,7 @@ native func KOV_ProductCount() -> Int32;
 native func KOV_AvailableCount() -> Int32;
 native func KOV_ProductRecord(index: Int32, tier: Int32) -> String;
 native func KOV_ProductField(index: Int32, field: String) -> String;
+native func KOV_SeriesField(id: String, field: String) -> String;
 native func KOV_ProductPrice(index: Int32) -> Int32;
 native func KOV_ProductIconic(index: Int32) -> Bool;
 native func KOV_ProductAvailable(index: Int32) -> Bool;
