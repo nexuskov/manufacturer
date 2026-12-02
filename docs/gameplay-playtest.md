@@ -26,3 +26,11 @@ This build enables real Cyberpunk eddy and inventory operations only after an ex
 ## Diagnostics
 
 Use the latest `red4ext/logs/kov-*.log`, REDscript's `r6/logs/redscript_rCURRENT.log`, and ArchiveXL's log under `red4ext/logs`. For each order check `payment_intent`, `payment_balance_before`, `payment_balance_after`, `payment_result`, `delivery_dispatched`, `delivery_ready`, `sms_requested`, `collection_intent`, `collection_quantity_before`, `collection_quantity_after`, and `collection_result`. A second-delivery `sms_requested` with detail 2 means Core requested reset and reactivation. It does not by itself prove a second phone notification appeared. A transaction result of 1 means the native return and observed delta agreed, -1 means Core stopped before the effect, and 0 means uncertain. `KOV_RECOVERY_REQUIRED` identifies an order that cannot be replayed automatically.
+
+## NETdir access patch
+
+Apply the script-only patch over the storefront playtest build while the game is closed. Open Net, use **Home** once, then select **Open KOV Manufacturer** at the top-right of that home page. The shortcut opens the same storefront directly and does not rely on any grid slot. No need to search subsequent pages.
+
+The KOV log reports browser initialization, lookup of the contact from the shared cooked journal, activation state for the site and page, whether the main-page link resolves, and the site's one-based position in the active directory. Zero position means it was absent or filtered. The icon diagnostic checks the reference and part name, not whether the game drew the image. A valid directory position can still be omitted by a grid override. The Browser Extension Framework research shows that its additional journal sites depend on its settings and on main-page resolution. Zenitex Core's inspected descriptor provides localization and does not supply a website-registration mechanism. Neither is required.
+
+If the shortcut is missing or fails, capture the latest KOV and ArchiveXL logs after opening Home once. `netdir_home_shortcut_ready`, `netdir_shortcut_clicked` and `netdir_storefront_opened` identify where the access path got to. The packaged KOV archive and resources are unchanged by this patch.
