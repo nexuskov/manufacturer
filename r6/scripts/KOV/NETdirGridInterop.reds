@@ -4,6 +4,8 @@ module KOV.Netdir.Interop
 import BrowserExtension.Classes.*
 @if(ModuleExists("BrowserExtension.Classes"))
 import BrowserExtension.DataStructures.*
+@if(ModuleExists("BrowserExtension.Classes"))
+import BrowserExtension.System.*
 
 @if(ModuleExists("BrowserExtension.Classes"))
 public class KOVDirectoryListener extends BrowserEventsListener {
@@ -28,9 +30,16 @@ private let kovGridListener: ref<KOVDirectoryListener>;
 @if(ModuleExists("BrowserExtension.Classes"))
 @wrapMethod(BrowserGameController)
 protected cb func OnInitialize() -> Bool {
-  if !IsDefined(this.kovGridListener) {
-    this.kovGridListener = new KOVDirectoryListener();
-    this.kovGridListener.Init(this);
+  let owner = this.GetOwnerEntity() as GameObject;
+  if IsDefined(owner) {
+    let host = BrowserExtensionSystem.GetInstance(owner);
+    if IsDefined(host) && host.IsEnabled() && !host.ShouldBypassBrowserExtension() {
+      if !IsDefined(this.kovGridListener) {
+        this.kovGridListener = new KOVDirectoryListener();
+        this.kovGridListener.Init(this);
+      };
+      this.KOVSetHostGridOwner(true);
+    };
   };
   return wrappedMethod();
 }
@@ -38,6 +47,7 @@ protected cb func OnInitialize() -> Bool {
 @if(ModuleExists("BrowserExtension.Classes"))
 @wrapMethod(BrowserGameController)
 protected cb func OnUninitialize() -> Bool {
+  this.KOVSetHostGridOwner(false);
   if IsDefined(this.kovGridListener) {
     this.kovGridListener.Uninit();
     this.kovGridListener = null;

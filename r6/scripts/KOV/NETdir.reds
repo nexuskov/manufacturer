@@ -37,6 +37,23 @@ private let kovConfirmDevelopment: Bool;
 @addField(BrowserController)
 private let kovFeedback: String;
 
+@addField(BrowserGameController)
+private let kovHostOwnsGrid: Bool;
+
+@addMethod(BrowserGameController)
+public final func KOVSetHostGridOwner(owns: Bool) -> Void {
+  this.kovHostOwnsGrid = owns;
+  if owns {
+    let browser = inkWidgetRef.GetController(this.m_logicControllerRef) as BrowserController;
+    if IsDefined(browser) { browser.KOVRemoveDirectoryTile(); };
+  };
+}
+
+@addMethod(BrowserGameController)
+public final func KOVHostOwnsGrid() -> Bool {
+  return this.kovHostOwnsGrid;
+}
+
 @wrapMethod(BrowserGameController)
 protected cb func OnUninitialize() -> Bool {
   let browser = inkWidgetRef.GetController(this.m_logicControllerRef) as BrowserController;
@@ -149,10 +166,21 @@ private final func KOVActivateDiscovered(journal: ref<JournalManager>, entry: wr
 private let kovDirectoryAddress: String;
 @addField(BrowserController)
 private let kovDirectoryTile: ref<inkCanvas>;
+@addField(BrowserController)
+private let kovDirectorySeenInGrid: Bool;
+@addField(BrowserController)
+private let kovReflowedPage: wref<inkWidget>;
+@addField(BrowserController)
+private let kovOriginalMargin: inkMargin;
+@addField(BrowserController)
+private let kovOriginalScale: Vector2;
+@addField(BrowserController)
+private let kovOriginalAnchorPoint: Vector2;
 
 @wrapMethod(BrowserController)
 public final func Init(gameController: ref<BrowserGameController>) {
   this.kovDirectoryAddress = "NETdir://kov.manufacturer";
+  this.kovDirectorySeenInGrid = false;
   KOV_LogCommerce(0l, "netdir_kov_registered", 1);
   wrappedMethod(gameController);
 }
@@ -165,6 +193,12 @@ public final func SetDefaultPage(const startingPage: script_ref<String>) {
 
 @addMethod(BrowserController)
 public final func KOVRemoveDirectoryTile() -> Void {
+  if IsDefined(this.kovReflowedPage) {
+    this.kovReflowedPage.SetMargin(this.kovOriginalMargin);
+    this.kovReflowedPage.SetScale(this.kovOriginalScale);
+    this.kovReflowedPage.SetAnchorPoint(this.kovOriginalAnchorPoint);
+  };
+  this.kovReflowedPage = null;
   if !IsDefined(this.kovDirectoryTile) { return; };
   let parent = this.kovDirectoryTile.GetParentWidget() as inkCompoundWidget;
   if IsDefined(parent) { parent.RemoveChild(this.kovDirectoryTile); };
@@ -178,7 +212,9 @@ protected cb func OnPageSpawned(widget: ref<inkWidget>, userData: ref<IScriptabl
   let result = wrappedMethod(widget, userData);
   if directory {
     let web = widget.GetController() as WebPage;
-    if web.KOVHasDirectoryTile(this.kovDirectoryAddress) {
+    if web.KOVHasDirectoryTile(this.kovDirectoryAddress) { this.kovDirectorySeenInGrid = true; };
+    let hostOwnsGrid = IsDefined(this.m_gameController) && this.m_gameController.KOVHostOwnsGrid();
+    if hostOwnsGrid || this.kovDirectorySeenInGrid {
       this.KOVRemoveDirectoryTile();
       KOV_LogCommerce(0l, "netdir_kov_in_native_grid", 1);
     } else {
@@ -188,6 +224,10 @@ protected cb func OnPageSpawned(widget: ref<inkWidget>, userData: ref<IScriptabl
       if IsDefined(this.kovDirectoryTile) {
         let margin = widget.GetMargin();
         let scale = widget.GetScale();
+        this.kovReflowedPage = widget;
+        this.kovOriginalMargin = margin;
+        this.kovOriginalScale = scale;
+        this.kovOriginalAnchorPoint = widget.GetAnchorPoint();
         widget.SetAnchorPoint(0.0, 0.0);
         widget.SetMargin(margin.left + 400.0, margin.top, margin.right, margin.bottom);
         widget.SetScale(Vector2(scale.X * 0.84, scale.Y * 0.84));
@@ -196,6 +236,82 @@ protected cb func OnPageSpawned(widget: ref<inkWidget>, userData: ref<IScriptabl
     };
   };
   return result;
+}
+
+@addField(WebPage)
+private let kovIconInset: ref<inkCanvas>;
+@addField(WebPage)
+private let kovIconSlot: Int32;
+
+@addMethod(WebPage)
+private final func KOVClearIconInset() -> Void {
+  if IsDefined(this.kovIconInset) {
+    let parent = this.kovIconInset.GetParentWidget() as inkCompoundWidget;
+    if IsDefined(parent) { parent.RemoveChild(this.kovIconInset); };
+  };
+  this.kovIconInset = null;
+  this.kovIconSlot = 0;
+}
+
+@wrapMethod(WebPage)
+private final func ClearSlot(number: Int32) -> Bool {
+  if number == this.kovIconSlot { this.KOVClearIconInset(); };
+  return wrappedMethod(number);
+}
+
+@wrapMethod(WebPage)
+private final func SetSlot(number: Int32, const shortName: script_ref<String>, const pageAddress: script_ref<String>,
+  iconAtlasPath: ResRef, iconTexturePart: CName) {
+  if number == this.kovIconSlot { this.KOVClearIconInset(); };
+  if NotEquals(Deref(pageAddress), "NETdir://kov.manufacturer") {
+    wrappedMethod(number, shortName, pageAddress, iconAtlasPath, iconTexturePart);
+    return;
+  };
+  let target = inkWidgetRef.Get(this.GetImageRef(this.GetRefName(this.HOME_IMAGE_NAME, number))) as inkImage;
+  if !IsDefined(target) {
+    wrappedMethod(number, shortName, pageAddress, iconAtlasPath, iconTexturePart);
+    return;
+  };
+  // Adding a sibling to a flow container would create an extra layout item.
+  let parent = target.GetParentWidget() as inkCanvas;
+  let size = target.GetSize();
+  if size.X <= 16.0 || size.Y <= 16.0 { size = target.GetDesiredSize(); };
+  if !IsDefined(parent) || size.X <= 16.0 || size.Y <= 16.0 {
+    wrappedMethod(number, shortName, pageAddress, iconAtlasPath, iconTexturePart);
+    return;
+  };
+
+  this.KOVClearIconInset();
+  // Vanilla website artwork has the frame baked into its atlas part.
+  // Keep the original link widget, cover its inner artwork, and draw the KOV glyph.
+  wrappedMethod(number, shortName, pageAddress,
+    r"base\\gameplay\\gui\\world\\internet\\templates\\atlases\\icons_atlas.inkatlas", n"auto_fixer");
+  let inset = new inkCanvas();
+  inset.SetSize(size);
+  inset.SetAnchor(target.GetAnchor());
+  inset.SetAnchorPoint(target.GetAnchorPoint());
+  inset.SetHAlign(target.GetHAlign());
+  inset.SetVAlign(target.GetVAlign());
+  inset.SetMargin(target.GetMargin());
+  inset.SetScale(target.GetScale());
+  inset.SetInteractive(false);
+  inset.Reparent(parent);
+  let fill = new inkRectangle();
+  fill.SetAnchor(inkEAnchor.Fill);
+  fill.SetMargin(8.0, 8.0, 8.0, 8.0);
+  fill.SetTintColor(HDRColor(0.037, 0.14, 0.16, 1.0));
+  fill.SetInteractive(false);
+  fill.Reparent(inset);
+  let icon = new inkImage();
+  icon.SetAtlasResource(iconAtlasPath);
+  icon.SetTexturePart(iconTexturePart);
+  icon.SetAnchor(inkEAnchor.Centered);
+  icon.SetAnchorPoint(0.5, 0.5);
+  icon.SetSize(size.X * 0.72, size.Y * 0.72);
+  icon.SetInteractive(false);
+  icon.Reparent(inset);
+  this.kovIconInset = inset;
+  this.kovIconSlot = number;
 }
 
 @addMethod(WebPage)
@@ -312,51 +428,69 @@ private final func KOVRow(parent: ref<inkCompoundWidget>, label: String, action:
 private final func KOVButton(parent: ref<inkCompoundWidget>, label: String, action: String, width: Float, selected: Bool) -> ref<inkCanvas> {
   let button = new inkCanvas();
   button.SetSize(width, 78.0);
-  button.SetName(StringToName(action));
-
+  button.SetName(selected ? n"KOVSelectedButton" : n"KOVButton");
   button.Reparent(parent);
-  this.KOVPaint(button, HDRColor(0.19, 0.45, 0.44, 1.0));
-  let face = this.KOVPaint(button, selected ? HDRColor(0.12, 0.37, 0.34, 1.0) : HDRColor(0.045, 0.14, 0.16, 1.0));
+  let enabled = NotEquals(action, "");
+
+  // Use the painted base as the hit target. Border, face and text share its
+  // local box. There is no drawing layer over the foreground.
+  let base = this.KOVPaint(button, enabled ? HDRColor(0.19, 0.45, 0.44, 1.0) : HDRColor(0.18, 0.24, 0.25, 1.0));
+  base.SetSize(width, 78.0);
+  base.SetName(StringToName(action));
+  let face = this.KOVPaint(button, enabled ? this.KOVButtonFace(selected, 0) : HDRColor(0.09, 0.12, 0.13, 1.0));
   face.SetMargin(3.0, 3.0, 3.0, 3.0);
-  let title = this.KOVText(button, label, 42, width - 32.0, HDRColor(0.87, 1.0, 0.95, 1.0));
+  let title = this.KOVText(button, label, 42, width - 32.0,
+    enabled ? HDRColor(0.87, 1.0, 0.95, 1.0) : HDRColor(0.56, 0.66, 0.66, 1.0));
   title.SetAnchor(inkEAnchor.CenterLeft);
   title.SetAnchorPoint(0.0, 0.5);
   title.SetMargin(16.0, 0.0, 0.0, 0.0);
-  // The face supplies the entire hit area, in the same local box as the border.
-  // The text is decorative and must never intercept the pointer.
+  face.SetInteractive(false);
   title.SetInteractive(false);
-  let hit = this.KOVPaint(button, HDRColor(1.0, 1.0, 1.0, 0.01));
-  hit.SetSize(width, 78.0);
-  hit.SetName(StringToName(action));
-  hit.SetInteractive(true);
-  hit.SetSupportFocus(true);
-  hit.RegisterToCallback(n"OnEnter", this, n"OnKOVEnter");
-  hit.RegisterToCallback(n"OnLeave", this, n"OnKOVLeave");
-  hit.RegisterToCallback(n"OnRelease", this, n"OnKOVLinkReleased");
+  if enabled {
+    base.SetInteractive(true);
+    base.SetSupportFocus(true);
+    base.RegisterToCallback(n"OnEnter", this, n"OnKOVEnter");
+    base.RegisterToCallback(n"OnLeave", this, n"OnKOVLeave");
+    base.RegisterToCallback(n"OnPress", this, n"OnKOVPress");
+    base.RegisterToCallback(n"OnRelease", this, n"OnKOVLinkReleased");
+  };
   return button;
 }
 
 @addMethod(BrowserController)
-private cb func OnKOVEnter(event: ref<inkPointerEvent>) -> Bool {
-  let target = event.GetTarget();
-  if !IsDefined(target) { return false; };
+private final func KOVButtonFace(selected: Bool, state: Int32) -> HDRColor {
+  if state == 2 { return HDRColor(0.045, 0.19, 0.17, 1.0); };
+  if state == 1 { return selected ? HDRColor(0.13, 0.42, 0.36, 1.0) : HDRColor(0.08, 0.25, 0.25, 1.0); };
+  return selected ? HDRColor(0.12, 0.32, 0.29, 1.0) : HDRColor(0.045, 0.14, 0.16, 1.0);
+}
+
+@addMethod(BrowserController)
+private final func KOVSetButtonState(event: ref<inkPointerEvent>, state: Int32) -> Void {
+  let target = event.GetCurrentTarget();
+  if !IsDefined(target) { target = event.GetTarget(); };
+  if !IsDefined(target) { return; };
   let button = target.GetParentWidget() as inkCanvas;
-  if IsDefined(button) && button.GetNumChildren() >= 2 {
-    button.GetWidgetByIndex(0).SetTintColor(HDRColor(0.46, 1.0, 0.86, 1.0));
-    button.GetWidgetByIndex(1).SetOpacity(0.55);
-  };
+  if !IsDefined(button) || button.GetNumChildren() < 3 { return; };
+  target.SetTintColor(state == 0 ? HDRColor(0.19, 0.45, 0.44, 1.0) : HDRColor(0.46, 1.0, 0.86, 1.0));
+  button.GetWidgetByIndex(1).SetTintColor(this.KOVButtonFace(Equals(button.GetName(), n"KOVSelectedButton"), state));
+}
+
+@addMethod(BrowserController)
+private cb func OnKOVEnter(event: ref<inkPointerEvent>) -> Bool {
+  this.KOVSetButtonState(event, 1);
   return true;
 }
 
 @addMethod(BrowserController)
 private cb func OnKOVLeave(event: ref<inkPointerEvent>) -> Bool {
-  let target = event.GetTarget();
-  if !IsDefined(target) { return false; };
-  let button = target.GetParentWidget() as inkCanvas;
-  if IsDefined(button) && button.GetNumChildren() >= 2 {
-    button.GetWidgetByIndex(0).SetTintColor(HDRColor(0.19, 0.45, 0.44, 1.0));
-    button.GetWidgetByIndex(1).SetOpacity(1.0);
-  };
+  this.KOVSetButtonState(event, 0);
+  return true;
+}
+
+@addMethod(BrowserController)
+private cb func OnKOVPress(event: ref<inkPointerEvent>) -> Bool {
+  if !event.IsAction(n"click") && !event.IsAction(n"tap") { return false; };
+  this.KOVSetButtonState(event, 2);
   return true;
 }
 
@@ -676,6 +810,7 @@ private final func KOVRenderProduct(store: ref<KOVOrderStore>) -> Void {
           if store.LiveEnabled() && funds >= quoted {
             this.KOVButton(info, "Confirm purchase", "checkout", 470.0, true);
           } else {
+            this.KOVButton(info, "Confirm purchase", "", 470.0, false);
             this.KOVText(info, !store.LiveEnabled() ? "Enable transactions in Overview → Playtest settings." : "Insufficient funds or balance unavailable.", 43, width, HDRColor(1.0, 0.72, 0.47, 1.0));
           };
           this.KOVButton(info, "Cancel quote", "cancel-quote", 330.0, false);
@@ -729,7 +864,9 @@ private final func KOVRenderHistory(store: ref<KOVOrderStore>) -> Void {
 @addMethod(BrowserController)
 private cb func OnKOVLinkReleased(event: ref<inkPointerEvent>) -> Bool {
   if !event.IsAction(n"click") && !event.IsAction(n"tap") { return false; };
-  let target = event.GetTarget();
+  this.KOVSetButtonState(event, 1);
+  let target = event.GetCurrentTarget();
+  if !IsDefined(target) { target = event.GetTarget(); };
   if !IsDefined(target) { return false; };
   let action = NameToString(target.GetName());
   if !this.kovShown { return false; };
