@@ -1,0 +1,40 @@
+name: KOV commerce arming patch
+on:
+  push:
+    tags: ['kov-commerce-arm-patch-*']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package the three changed game files
+        run: |
+          mkdir -p package/stage/archive/pc/mod
+          cp resources/KOV/cooked/KOV.archive package/stage/archive/pc/mod/
+          mkdir -p package/stage/r6/scripts/KOV
+          cp r6/scripts/KOV/{NETdir,OrderStore}.reds package/stage/r6/scripts/KOV/
+          cd package/stage
+          zip -X ../KOV-Commerce-Arming-Patch.zip archive/pc/mod/KOV.archive r6/scripts/KOV/NETdir.reds r6/scripts/KOV/OrderStore.reds
+          unzip -t ../KOV-Commerce-Arming-Patch.zip
+      - uses: actions/upload-artifact@v7.0.2
+        id: patch
+        with:
+          archive: false
+          path: package/KOV-Commerce-Arming-Patch.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ steps.patch.outputs.artifact-id }}
+          path: verified
+          skip-decompress: true
+      - name: Verify the uploaded ZIP byte for byte
+        run: |
+          archive=verified/KOV-Commerce-Arming-Patch.zip
+          cmp "$archive" package/KOV-Commerce-Arming-Patch.zip
+          test "$(unzip -Z1 "$archive" | wc -l)" -eq 3
+          for file in archive/pc/mod/KOV.archive r6/scripts/KOV/NETdir.reds r6/scripts/KOV/OrderStore.reds; do
+            unzip -p "$archive" "$file" | cmp - "package/stage/$file"
+          done

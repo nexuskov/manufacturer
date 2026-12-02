@@ -1,11 +1,17 @@
-# Architecture
+# Core architecture
 
-KOV.dll is the native manufacturer runtime (RED4ext SDK, C++20, CMake). REDscript owns game-facing integration; TweakXL and ArchiveXL own data and assets. No CET, Virtual Atelier, Virtual Atelier Delivery, Browser Extension Framework or M1 Arc dependency. Codeware will be evaluated for actual game-facing requirements, not duplicated blindly.
+The RED4ext plugin discovers manifests in filename order at startup and owns process-local catalogue definitions. The scriptable catalogue system checks all declared record variants on player attach. Definitions and availability are separate. Missing records and unsupported requirements leave products unavailable. Discovery errors affect the manifest being loaded. First valid registration wins an identity or record collision.
 
-Current change: manifest discovery, native catalogue, stable product/quality identity, native RTTI bridge, per-player-attach TweakDB item record validation, logging and catalogue regression tests. Native API pattern and SDK pin follow the previously working M1 Arc implementation. Record validation follows the game API usage in the research library. No sample products shipped. No storefront, payment, shipping, SMS, upgrade recipes or persistent orders implemented yet.
+Series supply product identity, display metadata, game records, assets, balancing, and upgrades. Core supplies generic enumeration and will own commerce, persistence, delivery, and presentation. The [manifest and read API](registration.md) form the public boundary. Reset, validation and reporting calls in the native bridge are internal session plumbing. Arrays and pointers are transient. Persistent references use series ID, product ID, quality and a purchased record snapshot.
 
-Next integration: KOV-specific NETdir route and Ink catalogue using vanilla browser lifecycle hooks. Existing websites must continue to work. Orders must be save-bound, not global JSON; checkout must verify money and product availability and collection must not duplicate purchases. Native upgrade mechanics stay with individual series. Native code should not hold stale player pointers or call game APIs from arbitrary worker threads.
+## Save and order contract
 
-Research library: https://github.com/m1nsook/MURDERBUX/tree/main/learning (reference only; no vendored third-party mod assets). Aegis is independently distributed and depends on Core, never the reverse.
+The intended save owner is a Core game script system with save-scoped persistent fields. A fresh save starts empty. Before enabling mutation after load, validate the schema and every record, preserve unrecognized data and reconcile interrupted operations. On detach or transition, invalidate queued work from the previous session. Runtime session tokens are transient. Confirm save/load behavior in the supported game before wiring payments.
 
-Build workflow runs only on native/script changes in PRs or manual dispatch. Windows build and native unit tests do not prove REDscript compilation or in-game behaviour; verify those against installed game before release.
+Each order will have a save-local unique ID and immutable series ID, product ID, purchased TweakDB record, quality, checkout price and creation time. Store state, payment/refund/collection evidence, scheduled game time and recovery details separately under a versioned schema. Migrations must preserve paid snapshots and pause mutations on unknown schemas or ambiguous state. A removed series or changed catalogue price must never destroy the original purchase information.
+
+Expected path is PendingPayment → Paid → Processing → InTransit → ReadyForCollection → Collected. Cancellation and refund transitions depend on whether payment or collection has occurred. Interrupted inventory mutations enter recovery when their outcome cannot be established. Keep mutation on the supported game thread. No external files are part of the player save contract.
+
+Read [development status](development-status.md) for what exists today and [compatibility](compatibility.md) for supported targets.
+
+The schema v1 storage foundation uses a Core ScriptableSystem and private persistent order fields. It upgrades only an empty, uninitialized save to v1. Order IDs are sequential positive Int64 values scoped to a save. Original manifest tokens use bounded byte arrays so the snapshot does not need the catalogue to recover product and record names. Attach validates the schema, all records and their IDs before marking the store ready. Restore and detach clear readiness. The current storage milestone exposes diagnostics and has no production order mutation path.

@@ -1,40 +1,66 @@
 name: KOV native build
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - 'kov-playtest-*'
   pull_request:
     paths:
       - 'src/**'
       - 'tests/**'
       - 'r6/**'
+      - 'resources/KOV/**'
       - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'tools/package_core.py'
+      - 'LICENSE'
       - '.github/workflows/native.yml'
+concurrency:
+  group: native-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   windows-native:
     runs-on: windows-2022
     timeout-minutes: 20
+    env:
+      KOV_ACCEPTANCE: ${{ startsWith(github.ref, 'refs/tags/kov-playtest-') && 'ON' || 'OFF' }}
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=ON
+        run: cmake --preset windows-x64 "-DKOV_DEVELOPMENT_TRANSACTIONS=$env:KOV_ACCEPTANCE"
       - name: Build
-        run: cmake --build build --config Release --parallel 4
-      - name: Catalogue regression tests
-        run: ctest --test-dir build -C Release --output-on-failure
-      - name: Package game-root layout
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          New-Item -ItemType Directory -Force -Path package/red4ext/plugins/KOV | Out-Null
-          New-Item -ItemType Directory -Force -Path package/r6/scripts | Out-Null
-          Copy-Item build/Release/KOV.dll package/red4ext/plugins/KOV/
-          Copy-Item LICENSE package/red4ext/plugins/KOV/
-          Copy-Item r6/scripts/KOV package/r6/scripts/ -Recurse
-          if (!(Test-Path package/r6/scripts/KOV/Native.reds)) { throw "Missing native bridge" }
-      - uses: actions/upload-artifact@v4
+        run: cmake --build --preset windows-x64 --parallel 4
+      - name: Native regression tests
+        run: ctest --preset windows-x64
+      - name: Package and verify production game-root ZIP
+        if: github.event_name == 'workflow_dispatch' && env.KOV_ACCEPTANCE == 'OFF'
+        run: python tools/package_core.py --dll build/windows-x64/Release/KOV.dll --output package/KOV-Core-windows-x64.zip
+      - uses: actions/upload-artifact@v7.0.2
+        if: github.event_name == 'workflow_dispatch' && env.KOV_ACCEPTANCE == 'OFF'
         with:
-          name: KOV-Core-0.1.0-dev-x64
-          path: package/
+          archive: false
+          path: package/KOV-Core-windows-x64.zip
           if-no-files-found: error
           retention-days: 7
+      - name: Package and verify acceptance game-root ZIP
+        if: env.KOV_ACCEPTANCE == 'ON'
+        run: python tools/package_core.py --development --dll build/windows-x64/Release/KOV.dll --output package/KOV-Manufacturer-Gameplay-Playtest.zip
+      - uses: actions/upload-artifact@v7.0.2
+        id: acceptance-upload
+        if: env.KOV_ACCEPTANCE == 'ON'
+        with:
+          archive: false
+          path: package/KOV-Manufacturer-Gameplay-Playtest.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/download-artifact@v8.0.2
+        if: env.KOV_ACCEPTANCE == 'ON'
+        with:
+          artifact-ids: ${{ steps.acceptance-upload.outputs.artifact-id }}
+          path: build/downloaded-playtest
+          skip-decompress: true
+      - name: Verify the uploaded acceptance ZIP
+        if: env.KOV_ACCEPTANCE == 'ON'
+        run: python tools/package_core.py --development --verify-only --dll build/windows-x64/Release/KOV.dll --output build/downloaded-playtest/KOV-Manufacturer-Gameplay-Playtest.zip

@@ -3,6 +3,10 @@ module KOV.Core
 // Session lifecycle is owned by the game; the DLL owns the catalogue.
 // Only expose a product to commerce once all declared variants resolve.
 public class KOVCatalogueSystem extends ScriptableSystem {
+  public func OnDetach() -> Void {
+    KOV_ResetCatalogue();
+  }
+
   private func OnPlayerAttach(request: ref<PlayerAttachRequest>) {
     let i: Int32 = 0;
     let tier: Int32;
