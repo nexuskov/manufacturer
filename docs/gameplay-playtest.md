@@ -11,7 +11,7 @@ This build enables real Cyberpunk eddy and inventory operations only after an ex
 ## Find the website and enable effects
 
 1. Load a disposable character with at least 210 eddies. Make a manual save before buying. Record the starting balance and quantities of Health Booster and the Bounce Back item.
-2. Use the computer in V's **Megabuilding H10 apartment**, open **Net**, and return to the NETdir home page with the browser's Home button if necessary. Select the **KOV Manufacturer** website tile in the native grid. Use the computer’s normal NETdir pagination if the tile is on another page. The address should change to `NETdir://kov.manufacturer`. A status log with `2/2 products resolved` is expected with both supplied fixtures and no record collisions.
+2. Use the computer in V's **Megabuilding H10 apartment**, open **Net**, and select **KOV Manufacturer** on the left of the first NETdir directory view. The address should change to `NETdir://kov.manufacturer`. A status log with `2/2 products resolved` is expected with both supplied fixtures and no record collisions.
 3. Open **Overview → Playtest settings**, select **Enable development transactions**, then **Confirm live effects**. The build, current save session, player state and registered KOV journal entry must all pass the gate. If it refuses to arm, collect the logs before testing payment. **Disable real effects** disarms it. Loading a save or restarting requires another opt-in.
 
 ## Purchase, delivery, SMS and collection
@@ -27,24 +27,10 @@ This build enables real Cyberpunk eddy and inventory operations only after an ex
 
 Use the latest `red4ext/logs/kov-*.log`, REDscript's `r6/logs/redscript_rCURRENT.log`, and ArchiveXL's log under `red4ext/logs`. For each order check `payment_intent`, `payment_balance_before`, `payment_balance_after`, `payment_result`, `delivery_dispatched`, `delivery_ready`, `sms_requested`, `collection_intent`, `collection_quantity_before`, `collection_quantity_after`, and `collection_result`. A second-delivery `sms_requested` with detail 2 means Core requested reset and reactivation. It does not by itself prove a second phone notification appeared. A transaction result of 1 means the native return and observed delta agreed, -1 means Core stopped before the effect, and 0 means uncertain. `KOV_RECOVERY_REQUIRED` identifies an order that cannot be replayed automatically.
 
-## NETdir access patch
+## Default Net-tab integration
 
-Apply the script-only patch over the storefront playtest build while the game is closed. Open Net, use **Home** once, then select **Open KOV Manufacturer** at the top-right of that home page. The shortcut opens the same storefront directly and does not rely on any grid slot. No need to search subsequent pages.
+Open **Net** on V’s apartment computer. On the first NETdir directory view, **KOV Manufacturer** has a dedicated tile on the left. Click its icon or name to enter the storefront. Normal sites retain their original link widgets and pagination. If the KOV tile is missing, stop at the first page and capture the latest KOV log.
 
-The KOV log reports browser initialization, lookup of the contact from the shared cooked journal, activation state for the site and page, whether the main-page link resolves, and the site's one-based position in the active directory. Zero position means it was absent or filtered. The icon diagnostic checks the reference and part name, not whether the game drew the image. A valid directory position can still be omitted by a grid override. The Browser Extension Framework research shows that its additional journal sites depend on its settings and on main-page resolution. Zenitex Core's inspected descriptor provides localization and does not supply a website-registration mechanism. Neither is required.
+Vanilla `ShowInternet` calls `SetDefaultPage`; it does not wait for a separate Home action. KOV registers during `BrowserController.Init` before the default-page request. The tile mounts before the vanilla page-spawn callback fills the directory. It has its own layout space and access does not depend on ArchiveXL website enumeration. ArchiveXL remains in use for the KOV contact and SMS assets. Native journal inclusion of the KOV website is unconfirmed.
 
-If the shortcut is missing or fails, capture the latest KOV and ArchiveXL logs after opening Home once. `netdir_home_shortcut_ready`, `netdir_shortcut_clicked` and `netdir_storefront_opened` identify where the access path got to. The packaged KOV archive and resources are unchanged by this patch.
-
-## NETdir regression patch
-
-The supplied runtime log records the contact and compiled browser hook, missing direct website lookups, and shortcut construction without a click. This patch restores the direct interactive text leaf used by the earlier working shortcut. Storefront controls also bind input to their text leaves. The shortcut intentionally remains visible on Home while the native directory path is being verified.
-
-Registration now checks the game journal's website and page lists across all states using the KOV site ID and route, then activates discoveries by their actual journal hashes. `netdir_vanilla_site` records the runtime parent chains of AutoFixer and EZEstates when those entries are present. `netdir_journal_not_found_after_scan` distinguishes a missing database entry from a failed hardcoded lookup. The archive remains unchanged because the logs establish failed lookups, and do not establish which authored resource change would repair registration. Cooked vanilla journal data and the oversized OnlyGonks ZIP were unavailable for offline inspection.
-
-Open Home once and click **Open KOV Manufacturer**. Look for `netdir_shortcut_release`, `netdir_shortcut_clicked`, and `netdir_storefront_opened`. Native grid placement and runtime input remain to be verified. No installed mod is identified as the cause by the supplied logs.
-
-### OnlyGonks reference follow-up
-
-The supplied standalone script attaches its own listener in `BrowserGameController.OnInitialize` and removes it on uninitialization. The listener derives from Browser Extension Framework's `BrowserEventsListener`, sets the site address and icon in the framework's site data, and returns Ink widgets for a requested URL. That code does not establish a vanilla journal registration path. Its widget code provides no evidence that switching KOV's handling to `OnClick` would work independently of the reference's dependencies.
-
-KOV now looks for a vacant, hidden pair of native Home image and text widgets under visible parents. It uses vanilla `WebPage.SetSlot` and the existing LinkControllers, leaving occupied slots and pagination alone. An existing visible KOV route takes precedence. If the grid has no eligible slot, use the direct text shortcut. Neither path requires the native KOV journal entry. `netdir_home_native_slot` reports its one-based position, or zero when no slot is available. `netdir_kov_route_requested` identifies input that reached the browser route. Check the first Home view only. In-game placement and input remain unverified.
+Expected log sequence is `netdir_kov_registered`, `netdir_tab_default:NETdir://ncity.pub`, `netdir_kov_tile_mounted_on_initial_directory`, then `netdir_kov_tile_click` and `netdir_storefront_opened` after clicking. The supported REDscript compiler checks the hooks. Initial display, layout and click behavior require in-game confirmation.

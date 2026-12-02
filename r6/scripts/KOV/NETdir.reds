@@ -40,7 +40,7 @@ private let kovFeedback: String;
 @wrapMethod(BrowserGameController)
 protected cb func OnUninitialize() -> Bool {
   let browser = inkWidgetRef.GetController(this.m_logicControllerRef) as BrowserController;
-  if IsDefined(browser) { browser.KOVClose(); };
+  if IsDefined(browser) { browser.KOVClose(); browser.KOVRemoveDirectoryTile(); };
   return wrappedMethod();
 }
 
@@ -143,86 +143,96 @@ private final func KOVActivateDiscovered(journal: ref<JournalManager>, entry: wr
     Equals(journal.GetEntryState(entry), gameJournalEntryState.Active) ? 1 : 0);
 }
 
-// Use the browser's own LinkController and slot callbacks. Never replace
-// visible slots, change pagination, or depend on a third-party listener.
-@addMethod(WebPage)
-public final func KOVAddVacantHomeTile() -> Int32 {
-  let slot: Int32 = 1;
-  let vacant: Int32 = 0;
-  let address = "NETdir://kov.manufacturer";
-  while slot <= 60 {
-    let image = this.GetImageRef(this.GetRefName(this.HOME_IMAGE_NAME, slot));
-    let label = this.GetTextRef(this.GetRefName(this.HOME_TEXT_NAME, slot));
-    if inkWidgetRef.IsValid(image) && inkWidgetRef.IsValid(label) {
-      let controller = inkWidgetRef.GetController(image) as LinkController;
-      let textController = inkWidgetRef.GetController(label) as LinkController;
-      let visible = inkWidgetRef.IsVisible(image) || inkWidgetRef.IsVisible(label);
-      if visible && IsDefined(controller) && Equals(controller.GetLinkAddress(), address) { return slot; };
-      // A template can include dormant slots under hidden pages. Only use
-      // slots whose parents are visible in the currently rendered grid.
-      let iconWidget = inkWidgetRef.Get(image);
-      let textWidget = inkWidgetRef.Get(label);
-      if vacant == 0 && !visible && IsDefined(controller) && IsDefined(textController)
-        && this.KOVParentsVisible(iconWidget) && this.KOVParentsVisible(textWidget) {
-        vacant = slot;
-      };
-    };
-    slot += 1;
-  };
-  if vacant > 0 {
-    inkWidgetRef.SetInteractive(this.GetImageRef(this.GetRefName(this.HOME_IMAGE_NAME, vacant)), true);
-    inkWidgetRef.SetInteractive(this.GetTextRef(this.GetRefName(this.HOME_TEXT_NAME, vacant)), true);
-    this.SetSlot(vacant, "KOV Manufacturer", address,
-      r"base\\gameplay\\gui\\common\\icons\\attributes_icons.inkatlas", n"ico_tech");
-  };
-  return vacant;
+// Browser registration is per controller and precedes SetDefaultPage and
+// the async directory spawn. The descriptor does not consume a stock slot.
+@addField(BrowserController)
+private let kovDirectoryAddress: String;
+@addField(BrowserController)
+private let kovDirectoryTile: ref<inkCanvas>;
+
+@wrapMethod(BrowserController)
+public final func Init(gameController: ref<BrowserGameController>) {
+  this.kovDirectoryAddress = "NETdir://kov.manufacturer";
+  KOV_LogCommerce(0l, "netdir_kov_registered", 1);
+  wrappedMethod(gameController);
 }
 
-@addMethod(WebPage)
-private final func KOVParentsVisible(widget: wref<inkWidget>) -> Bool {
-  if !IsDefined(widget) { return false; };
-  let parent = widget.GetParentWidget();
-  while IsDefined(parent) {
-    if !parent.IsVisible() { return false; };
-    parent = parent.GetParentWidget();
-  };
-  return true;
+@wrapMethod(BrowserController)
+public final func SetDefaultPage(const startingPage: script_ref<String>) {
+  KOV_LogCommerce(0l, "netdir_tab_default:" + Deref(startingPage), 1);
+  wrappedMethod(startingPage);
+}
+
+@addMethod(BrowserController)
+public final func KOVRemoveDirectoryTile() -> Void {
+  if !IsDefined(this.kovDirectoryTile) { return; };
+  let parent = this.kovDirectoryTile.GetParentWidget() as inkCompoundWidget;
+  if IsDefined(parent) { parent.RemoveChild(this.kovDirectoryTile); };
+  this.kovDirectoryTile = null;
 }
 
 @wrapMethod(BrowserController)
 protected cb func OnPageSpawned(widget: ref<inkWidget>, userData: ref<IScriptable>) -> Bool {
+  let directory = NotEquals(this.kovDirectoryAddress, "") && IsDefined(this.m_currentRequestedPage)
+    && Equals(this.m_currentRequestedPage.GetAddress(), "NETdir://ncity.pub") && IsDefined(widget.GetController() as WebPage);
+  if directory {
+    this.KOVMountDirectoryTile();
+  };
   let result = wrappedMethod(widget, userData);
-  if this.kovShown { this.KOVClose(); };
-  if IsDefined(this.m_currentRequestedPage) && Equals(this.m_currentRequestedPage.GetAddress(), "NETdir://ncity.pub") {
-    if IsDefined(this.m_gameController) {
-      this.m_gameController.KOVCheckWebsite(this.m_gameController.GetJournalManager());
-    };
-    let web = widget.GetController() as WebPage;
-    if IsDefined(web) {
-      KOV_LogCommerce(0l, "netdir_home_native_slot", web.KOVAddVacantHomeTile());
-    };
-    let parent = widget as inkCompoundWidget;
-    if IsDefined(parent) && IsDefined(this.m_currentPage) {
-      let link = this.KOVText(parent, "Open KOV Manufacturer", 42, 640.0, HDRColor(0.55, 1.0, 0.88, 1.0));
-      link.SetAnchor(inkEAnchor.TopRight);
-      link.SetAnchorPoint(1.0, 0.0);
-      link.SetMargin(0.0, 12.0, 30.0, 0.0);
-      link.SetInteractive(true);
-      link.RegisterToCallback(n"OnRelease", this, n"OnKOVShortcutReleased");
-      KOV_LogCommerce(0l, "netdir_home_shortcut_ready", 1);
-    } else {
-      KOV_LogCommerce(0l, "netdir_home_shortcut_unavailable", 0);
-    };
+  if directory && IsDefined(this.kovDirectoryTile) {
+    // The host still owns its stock WebPage and its original link widgets.
+    // Allocate a leading column while keeping the host's grid and page state intact.
+    let margin = widget.GetMargin();
+    let scale = widget.GetScale();
+    widget.SetAnchorPoint(0.0, 0.0);
+    widget.SetMargin(margin.left + 400.0, margin.top, margin.right, margin.bottom);
+    widget.SetScale(Vector2(scale.X * 0.84, scale.Y * 0.84));
+    KOV_LogCommerce(0l, "netdir_kov_tile_mounted_on_initial_directory", 1);
   };
   return result;
 }
 
 @addMethod(BrowserController)
-private cb func OnKOVShortcutReleased(event: ref<inkPointerEvent>) -> Bool {
-  KOV_LogCommerce(0l, "netdir_shortcut_release", 1);
+private final func KOVMountDirectoryTile() -> Void {
+  this.KOVRemoveDirectoryTile();
+  let parent = inkWidgetRef.Get(this.m_pageContentRoot) as inkCompoundWidget;
+  if !IsDefined(parent) {
+    KOV_LogCommerce(0l, "netdir_kov_tile_missing_content_root", 0);
+    return;
+  };
+  let tile = new inkCanvas();
+  tile.SetAnchor(inkEAnchor.TopLeft);
+  tile.SetMargin(30.0, 170.0, 0.0, 0.0);
+  tile.SetSize(335.0, 335.0);
+  tile.Reparent(parent);
+  this.kovDirectoryTile = tile;
+  this.KOVPaint(tile, HDRColor(0.19, 0.45, 0.44, 1.0));
+  let face = this.KOVPaint(tile, HDRColor(0.037, 0.14, 0.16, 1.0));
+  face.SetMargin(3.0, 3.0, 3.0, 3.0);
+
+  let image = new inkImage();
+  image.SetAtlasResource(r"base\\gameplay\\gui\\common\\icons\\attributes_icons.inkatlas");
+  image.SetTexturePart(n"ico_tech");
+  image.SetAnchor(inkEAnchor.TopCenter);
+  image.SetAnchorPoint(0.5, 0.0);
+  image.SetMargin(0.0, 24.0, 0.0, 0.0);
+  image.SetSize(205.0, 205.0);
+  image.Reparent(tile);
+  let title = this.KOVText(tile, "KOV Manufacturer", 42, 315.0, HDRColor(0.87, 1.0, 0.95, 1.0));
+  title.SetAnchor(inkEAnchor.BottomCenter);
+  title.SetAnchorPoint(0.5, 1.0);
+  title.SetMargin(0.0, 0.0, 0.0, 20.0);
+  image.SetInteractive(true);
+  title.SetInteractive(true);
+  image.RegisterToCallback(n"OnRelease", this, n"OnKOVDirectoryTileReleased");
+  title.RegisterToCallback(n"OnRelease", this, n"OnKOVDirectoryTileReleased");
+}
+
+@addMethod(BrowserController)
+private cb func OnKOVDirectoryTileReleased(event: ref<inkPointerEvent>) -> Bool {
   if !event.IsAction(n"click") && !event.IsAction(n"tap") { return false; };
-  KOV_LogCommerce(0l, "netdir_shortcut_clicked", 1);
-  this.KOVOpen();
+  KOV_LogCommerce(0l, "netdir_kov_tile_click", 1);
+  this.LoadWebPage(this.kovDirectoryAddress);
   return true;
 }
 
@@ -233,6 +243,7 @@ private final func LoadWebPage(const address: script_ref<String>) {
     this.KOVOpen();
   } else {
     this.KOVClose();
+    // UnloadCurrentWebsite removes the mounted tile together with its page.
     wrappedMethod(address);
   };
 }
@@ -370,6 +381,7 @@ private final func KOVOpen() -> Void {
   this.kovPreviousPage = this.m_currentPage;
   this.kovPreviousAddress = this.m_currentRequestedPage.GetAddress();
   this.kovPreviousPage.SetVisible(false);
+  if IsDefined(this.kovDirectoryTile) { this.kovDirectoryTile.SetVisible(false); };
   let size = parent.GetSize();
   this.kovWidth = size.X > 1200.0 ? size.X : 2800.0;
   this.kovCompact = this.kovWidth < 2200.0;
@@ -397,6 +409,7 @@ public final func KOVClose() -> Void {
   if IsDefined(parent) { parent.RemoveChild(this.kovShell); };
   this.kovShell = null;
   if IsDefined(this.kovPreviousPage) { this.kovPreviousPage.SetVisible(true); };
+  if IsDefined(this.kovDirectoryTile) && IsDefined(this.kovDirectoryTile.GetParentWidget()) { this.kovDirectoryTile.SetVisible(true); };
   inkTextRef.SetText(this.m_addressText, this.kovPreviousAddress);
   this.kovPanel = null;
   this.kovPreviousPage = null;
