@@ -91,8 +91,8 @@ public final func KOVCheckWebsite(journal: ref<JournalManager>) -> Void {
   KOV_LogCommerce(0l, "netdir_all_sites", ArraySize(sites));
   KOV_LogCommerce(0l, "netdir_all_pages", ArraySize(pages));
 
-  let site = journal.GetEntryByString("internet/kov_manufacturer", "gameJournalInternetSite") as JournalInternetSite;
-  let page = journal.GetEntryByString("internet/kov_manufacturer/store", "gameJournalInternetPage") as JournalInternetPage;
+  let site = journal.GetEntryByString("internet_sites/kov_manufacturer", "gameJournalInternetSite") as JournalInternetSite;
+  let page = journal.GetEntryByString("internet_sites/kov_manufacturer/store", "gameJournalInternetPage") as JournalInternetPage;
   for entry in sites {
     let candidate = entry as JournalInternetSite;
     if IsDefined(candidate) {
@@ -907,7 +907,7 @@ private cb func OnKOVLinkReleased(event: ref<inkPointerEvent>) -> Bool {
       break;
     case "arm":
       if this.kovConfirmDevelopment && IsDefined(store) {
-        this.kovFeedback = store.SetDevelopmentArmed(true) ? "Development transactions armed for this session."
+        this.kovFeedback = store.SetDevelopmentArmed(true, this.GetOwnerGameObject()) ? "Development transactions armed for this session."
           : "Could not arm. Check player state and ArchiveXL journal registration.";
       };
       this.kovConfirmDevelopment = false;
@@ -964,14 +964,14 @@ private cb func OnKOVLinkReleased(event: ref<inkPointerEvent>) -> Bool {
       break;
     case "checkout":
       if IsDefined(store) {
-        this.kovFeedback = store.CheckoutLive(this.kovQuote) ? "Order placed." : "Checkout could not be completed. Check order history.";
+        this.kovFeedback = store.CheckoutLive(this.kovQuote, this.GetOwnerGameObject()) ? "Order placed." : "Checkout could not be completed. Check order history.";
       };
       this.KOVDiscard();
       break;
     case "collect":
       if ArraySize(parts) != 2 { return false; };
       if IsDefined(store) {
-        this.kovFeedback = store.CollectLive(StringToInt(parts[1], -1)) ? "Item collected." : "Collection could not be completed. Check order history.";
+        this.kovFeedback = store.CollectLive(StringToInt(parts[1], -1), this.GetOwnerGameObject()) ? "Item collected." : "Collection could not be completed. Check order history.";
       };
       break;
   };

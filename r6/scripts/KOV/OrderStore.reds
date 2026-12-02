@@ -310,15 +310,34 @@ public class KOVOrderStore extends ScriptableSystem {
     return KOV_DevelopmentTransactions() && this.sessionReady && KOV_IsCommerceActive(this.session);
   }
 
-  public final func SetDevelopmentArmed(enable: Bool) -> Bool {
+  public final func SetDevelopmentArmed(enable: Bool, opt computer: wref<Computer>) -> Bool {
     if !enable {
       this.developmentArmed = false;
       KOV_LogCommerce(0l, "development_disarmed", 0);
       return true;
     };
-    if !this.DevelopmentAvailable() || !this.HasDeliveryMessage() || this.busy
-      || !IsDefined(this.EffectPlayer(this.GetGameInstance())) {
-      KOV_LogCommerce(0l, "development_arm_rejected", 0);
+    if !KOV_DevelopmentTransactions() {
+      KOV_LogCommerce(0l, "development_arm_rejected:build_capability_disabled", 0);
+      return false;
+    };
+    if !this.sessionReady {
+      KOV_LogCommerce(0l, "development_arm_rejected:order_store_not_ready", 0);
+      return false;
+    };
+    if !KOV_IsCommerceActive(this.session) {
+      KOV_LogCommerce(0l, "development_arm_rejected:inactive_commerce_session", 0);
+      return false;
+    };
+    if this.busy {
+      KOV_LogCommerce(0l, "development_arm_rejected:transaction_busy", 0);
+      return false;
+    };
+    let game = this.GetGameInstance();
+    if !this.HasDeliveryMessage("development_arm") || !IsDefined(this.EffectPlayer(game, computer, "development_arm")) {
+      return false;
+    };
+    if !IsDefined(GameInstance.GetTransactionSystem(game)) {
+      KOV_LogCommerce(0l, "development_arm_rejected:transaction_system_missing", 0);
       return false;
     };
     this.developmentArmed = true;
@@ -331,17 +350,49 @@ public class KOVOrderStore extends ScriptableSystem {
     return this.developmentArmed && this.DevelopmentAvailable();
   }
 
-  private final func EffectPlayer(game: GameInstance) -> ref<PlayerPuppet> {
-    let playerSystem = GameInstance.GetPlayerSystem(game);
+  private final func EffectPlayer(game: GameInstance, opt computer: wref<Computer>,
+    opt diagnostic: String) -> ref<PlayerPuppet> {
+    let players = GameInstance.GetPlayerSystem(game);
     let scripts = GameInstance.GetScriptableSystemsContainer(game);
-    if !IsDefined(playerSystem) || !IsDefined(scripts) { return null; };
-    let player = playerSystem.GetLocalPlayerMainGameObject() as PlayerPuppet;
-    let bd = scripts.Get(n"BraindanceSystem") as BraindanceSystem;
-    if !IsDefined(player) || player.IsDead() || player.IsInCombat()
-      || (IsDefined(bd) && bd.GetIsInBraindance()) || PlayerPuppet.GetSceneTier(player) > 1 {
+    if !IsDefined(players) || !IsDefined(scripts) {
+      this.LogEffectRejection(diagnostic, !IsDefined(players) ? "player_system_missing" : "script_systems_missing", 0);
       return null;
     };
+    let player = players.GetLocalPlayerMainGameObject() as PlayerPuppet;
+    if !IsDefined(player) {
+      this.LogEffectRejection(diagnostic, "local_player_missing", 0);
+      return null;
+    };
+    let tier = PlayerPuppet.GetSceneTier(player);
+    if player.IsDead() {
+      this.LogEffectRejection(diagnostic, "player_dead", tier);
+      return null;
+    };
+    if player.IsInCombat() {
+      this.LogEffectRejection(diagnostic, "player_in_combat", tier);
+      return null;
+    };
+    let bd = scripts.Get(n"BraindanceSystem") as BraindanceSystem;
+    if IsDefined(bd) && bd.GetIsInBraindance() {
+      this.LogEffectRejection(diagnostic, "player_in_braindance", tier);
+      return null;
+    };
+    if tier > 1 {
+      let state = player.GetPlayerStateMachineBlackboard();
+      // Tier 2 can include a local device interaction. Permit only the active
+      // physical computer supplying this storefront request, at reach distance.
+      if tier != 2 || !IsDefined(computer) || !IsDefined(state)
+        || !state.GetBool(GetAllBlackboardDefs().PlayerStateMachine.IsInteractingWithDevice)
+        || Vector4.Distance(player.GetWorldPosition(), computer.GetWorldPosition()) > 4.0 {
+        this.LogEffectRejection(diagnostic, "restricted_scene_tier", tier);
+        return null;
+      };
+    };
     return player;
+  }
+
+  private final func LogEffectRejection(stage: String, reason: String, detail: Int32) -> Void {
+    if NotEquals(stage, "") { KOV_LogCommerce(0l, stage + "_rejected:" + reason, detail); };
   }
 
   public final func DisplayFunds() -> Int32 {
@@ -354,17 +405,17 @@ public class KOVOrderStore extends ScriptableSystem {
     return IsDefined(player) ? transactions.GetItemQuantity(player, MarketSystem.Money()) : -1;
   }
 
-  private final func Funds(game: GameInstance) -> Int32 {
+  private final func Funds(game: GameInstance, computer: wref<Computer>) -> Int32 {
     if !this.LiveEnabled() { return -1; };
-    let player = this.EffectPlayer(game);
+    let player = this.EffectPlayer(game, computer, "payment");
     let system = GameInstance.GetTransactionSystem(game);
     return IsDefined(player) && IsDefined(system) ? system.GetItemQuantity(player, MarketSystem.Money()) : -1;
   }
 
-  private final func Charge(game: GameInstance, orderID: Int64, price: Int32) -> Int32 {
-    let before = this.Funds(game);
+  private final func Charge(game: GameInstance, orderID: Int64, price: Int32, computer: wref<Computer>) -> Int32 {
+    let before = this.Funds(game, computer);
     if price <= 0 || before < price { return -1; };
-    let player = this.EffectPlayer(game);
+    let player = this.EffectPlayer(game, computer, "payment");
     let system = GameInstance.GetTransactionSystem(game);
     if !IsDefined(player) || !IsDefined(system) { return -1; };
     KOV_LogCommerce(orderID, "payment_balance_before", before);
@@ -375,9 +426,9 @@ public class KOVOrderStore extends ScriptableSystem {
     return 0;
   }
 
-  private final func Deliver(game: GameInstance, orderID: Int64, record: TweakDBID) -> Int32 {
+  private final func Deliver(game: GameInstance, orderID: Int64, record: TweakDBID, computer: wref<Computer>) -> Int32 {
     if !this.LiveEnabled() { return -1; };
-    let player = this.EffectPlayer(game);
+    let player = this.EffectPlayer(game, computer, "collection");
     let system = GameInstance.GetTransactionSystem(game);
     if !IsDefined(player) || !IsDefined(system) || !IsDefined(TweakDBInterface.GetItemRecord(record)) {
       return -1;
@@ -392,20 +443,20 @@ public class KOVOrderStore extends ScriptableSystem {
     return 0;
   }
 
-  public final func CheckoutLive(id: Int64) -> Bool {
+  public final func CheckoutLive(id: Int64, opt computer: wref<Computer>) -> Bool {
     if this.busy || !this.LiveEnabled() { return false; };
     this.busy = true;
-    let result = this.PlaceOrder(id);
+    let result = this.PlaceOrder(id, computer);
     this.busy = false;
     if result { this.QueueDelivery(); };
     return result;
   }
 
-  private final func PlaceOrder(id: Int64) -> Bool {
+  private final func PlaceOrder(id: Int64, computer: wref<Computer>) -> Bool {
     let now = this.Now();
     if now < 0l || this.nextOrderID >= 9223372036854775807l { return false; };
-    let funds = this.Funds(this.GetGameInstance());
-    if funds < 0 || !this.HasDeliveryMessage() {
+    let funds = this.Funds(this.GetGameInstance(), computer);
+    if funds < 0 || !this.HasDeliveryMessage("payment") {
       KOV_LogCommerce(0l, "payment_preflight_rejected", funds);
       return false;
     };
@@ -417,7 +468,7 @@ public class KOVOrderStore extends ScriptableSystem {
     this.nextOrderID += 1l;
 
     KOV_LogCommerce(order.ID(), "payment_intent", order.Price());
-    let effect = this.Charge(this.GetGameInstance(), order.ID(), order.Price());
+    let effect = this.Charge(this.GetGameInstance(), order.ID(), order.Price(), computer);
     KOV_LogCommerce(order.ID(), "payment_result", effect);
     if effect == 1 {
       if !order.Apply(KOVCommerceEvent.ChargeConfirmed, true) {
@@ -478,7 +529,7 @@ public class KOVOrderStore extends ScriptableSystem {
     return order.Progress();
   }
 
-  public final func CollectLive(index: Int32) -> Bool {
+  public final func CollectLive(index: Int32, opt computer: wref<Computer>) -> Bool {
     if this.busy || !this.LiveEnabled() || !this.IsLiveOrder(index)
       || this.HistoryStatus(index) != 4 { return false; };
     let order = this.HistoryOrder(index);
@@ -490,7 +541,7 @@ public class KOVOrderStore extends ScriptableSystem {
     if !order.Apply(KOVCommerceEvent.BeginCollection, false) { return false; };
     this.busy = true;
     KOV_LogCommerce(order.ID(), "collection_intent", 1);
-    let effect = this.Deliver(this.GetGameInstance(), order.ID(), record);
+    let effect = this.Deliver(this.GetGameInstance(), order.ID(), record, computer);
     KOV_LogCommerce(order.ID(), "collection_result", effect);
     let collected = effect == 1 && order.Apply(KOVCommerceEvent.CollectionConfirmed, true);
     if effect == 1 {
@@ -541,13 +592,24 @@ public class KOVOrderStore extends ScriptableSystem {
     if pending { this.QueueDelivery(); };
   }
 
-  private final func HasDeliveryMessage() -> Bool {
+  private final func HasDeliveryMessage(stage: String) -> Bool {
     let journal = GameInstance.GetJournalManager(this.GetGameInstance());
-    if !IsDefined(journal) { return false; };
-    let message = journal.GetEntryByString("contacts/kov_manufacturer/deliveries/ready", "gameJournalPhoneMessage");
-    if !IsDefined(message) { return false; };
-    let thread = journal.GetParentEntry(message) as JournalPhoneConversation;
-    return IsDefined(thread) && IsDefined(journal.GetParentEntry(thread) as JournalContact);
+    if !IsDefined(journal) {
+      this.LogEffectRejection(stage, "journal_manager_missing", 0);
+      return false;
+    };
+    let contactPath = "contacts/kov_manufacturer";
+    let threadPath = contactPath + "/deliveries";
+    let messagePath = threadPath + "/ready";
+    let contact = journal.GetEntryByString(contactPath, "gameJournalContact") as JournalContact;
+    let thread = journal.GetEntryByString(threadPath, "gameJournalPhoneConversation") as JournalPhoneConversation;
+    let message = journal.GetEntryByString(messagePath, "gameJournalPhoneMessage") as JournalPhoneMessage;
+    if !IsDefined(contact) { this.LogEffectRejection(stage, "journal_missing:gameJournalContact:" + contactPath, 0); };
+    if !IsDefined(thread) { this.LogEffectRejection(stage, "journal_missing:gameJournalPhoneConversation:" + threadPath, 0); };
+    if !IsDefined(message) { this.LogEffectRejection(stage, "journal_missing:gameJournalPhoneMessage:" + messagePath, 0); };
+    // These are exact typed paths used for notification. An inactive entry's
+    // reverse parent lookup is not needed to establish its presence.
+    return IsDefined(contact) && IsDefined(thread) && IsDefined(message);
   }
 
   private final func NotifyDelivery(order: ref<KOVStoredOrder>) -> Bool {

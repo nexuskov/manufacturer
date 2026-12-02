@@ -80,7 +80,7 @@
               "HandleId": "5",
               "Data": {
                 "$type": "gameJournalPrimaryFolderEntry",
-                "id": "internet",
+                "id": "internet_sites",
                 "journalEntryOverrideDataList": [],
                 "entries": [
                   {
@@ -97,7 +97,7 @@
                         "HandleId": "7",
                         "Data": {
                           "$type": "gameJournalPath",
-                          "realPath": "internet/kov_manufacturer/store",
+                          "realPath": "internet_sites/kov_manufacturer/store",
                           "className": {
                             "$type": "CName",
                             "$storage": "string",
