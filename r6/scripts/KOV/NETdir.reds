@@ -62,39 +62,84 @@ public final func KOVCheckWebsite(journal: ref<JournalManager>) -> Void {
   };
   let contact = journal.GetEntryByString("contacts/kov_manufacturer", "gameJournalContact");
   KOV_LogCommerce(0l, "netdir_archive_contact_lookup", IsDefined(contact) ? 1 : 0);
-  this.KOVActivateWebsite(journal, "internet/kov_manufacturer/store", "gameJournalInternetPage");
-  this.KOVActivateWebsite(journal, "internet/kov_manufacturer", "gameJournalInternetSite");
+  let context: JournalRequestContext;
+  context.stateFilter.active = true;
+  context.stateFilter.inactive = true;
+  context.stateFilter.succeeded = true;
+  context.stateFilter.failed = true;
+  let sites: array<wref<JournalEntry>>;
+  let pages: array<wref<JournalEntry>>;
+  journal.GetInternetSites(context, sites);
+  journal.GetInternetPages(context, pages);
+  KOV_LogCommerce(0l, "netdir_all_sites", ArraySize(sites));
+  KOV_LogCommerce(0l, "netdir_all_pages", ArraySize(pages));
+
   let site = journal.GetEntryByString("internet/kov_manufacturer", "gameJournalInternetSite") as JournalInternetSite;
+  let page = journal.GetEntryByString("internet/kov_manufacturer/store", "gameJournalInternetPage") as JournalInternetPage;
+  for entry in sites {
+    let candidate = entry as JournalInternetSite;
+    if IsDefined(candidate) {
+      let main = journal.GetMainInternetPage(candidate);
+      if !IsDefined(site) && Equals(candidate.GetId(), "kov_manufacturer") { site = candidate; };
+      if IsDefined(main) && (StrContains(main.GetAddress(), "reyescars.web") || StrContains(main.GetAddress(), "ezestates.web")) {
+        KOV_LogCommerce(0l, "netdir_vanilla_site:" + this.KOVJournalPath(journal, candidate)
+          + ":page=" + this.KOVJournalPath(journal, main), 1);
+      };
+      if IsDefined(main) && Equals(main.GetAddress(), "NETdir://kov.manufacturer") {
+        site = candidate;
+        page = main;
+      };
+    };
+  };
+  if !IsDefined(page) {
+    for entry in pages {
+      let candidate = entry as JournalInternetPage;
+      if IsDefined(candidate) && Equals(candidate.GetAddress(), "NETdir://kov.manufacturer") {
+        page = candidate;
+        break;
+      };
+    };
+  };
+
+  this.KOVActivateDiscovered(journal, page, "page");
+  this.KOVActivateDiscovered(journal, site, "site");
   if !IsDefined(site) { return; };
-  let page = journal.GetMainInternetPage(site);
-  let route = IsDefined(page) && Equals(page.GetAddress(), "NETdir://kov.manufacturer");
+  let main = journal.GetMainInternetPage(site);
+  let route = IsDefined(main) && Equals(main.GetAddress(), "NETdir://kov.manufacturer");
   KOV_LogCommerce(0l, "netdir_main_page_route", route ? 1 : 0);
   KOV_LogCommerce(0l, "netdir_icon_ref:" + NameToString(site.GetTexturePart()),
     ResRef.IsValid(site.GetAtlasPath()) && IsNameValid(site.GetTexturePart()) ? 1 : 0);
-  let context: JournalRequestContext;
+  let active: JournalRequestContext;
   let entries: array<wref<JournalEntry>>;
-  context.stateFilter.active = true;
-  journal.GetInternetSites(context, entries);
-  // One-based list position. Zero means absent or filtered. A positive entry
-  // confirms database enumeration, not placement by a third-party grid.
-  let index: Int32 = -1;
-  if !site.IsIgnoredAtDesktop() {
-    index = ArrayFindFirst(entries, site);
-  };
-  KOV_LogCommerce(0l, "netdir_active_directory_position", index + 1);
+  active.stateFilter.active = true;
+  journal.GetInternetSites(active, entries);
+  KOV_LogCommerce(0l, "netdir_active_directory_position",
+    site.IsIgnoredAtDesktop() ? 0 : ArrayFindFirst(entries, site) + 1);
 }
 
 @addMethod(BrowserGameController)
-private final func KOVActivateWebsite(journal: ref<JournalManager>, path: String, kind: String) -> Void {
-  let entry = journal.GetEntryByString(path, kind);
+private final func KOVJournalPath(journal: ref<JournalManager>, entry: wref<JournalEntry>) -> String {
+  let path: String;
+  let depth: Int32 = 0;
+  while IsDefined(entry) && depth < 16 {
+    let id = entry.GetId();
+    if NotEquals(id, "") { path = Equals(path, "") ? id : id + "/" + path; };
+    entry = journal.GetParentEntry(entry);
+    depth += 1;
+  };
+  return path;
+}
+
+@addMethod(BrowserGameController)
+private final func KOVActivateDiscovered(journal: ref<JournalManager>, entry: wref<JournalEntry>, kind: String) -> Void {
   if !IsDefined(entry) {
-    KOV_LogCommerce(0l, "netdir_journal_missing:" + kind, 0);
+    KOV_LogCommerce(0l, "netdir_journal_not_found_after_scan:" + kind, 0);
     return;
   };
   if NotEquals(journal.GetEntryState(entry), gameJournalEntryState.Active) {
-    journal.ChangeEntryState(path, kind, gameJournalEntryState.Active, JournalNotifyOption.DoNotNotify);
+    journal.ChangeEntryStateByHash(Cast<Uint32>(journal.GetEntryHash(entry)), gameJournalEntryState.Active, JournalNotifyOption.DoNotNotify);
   };
-  KOV_LogCommerce(0l, "netdir_journal_active:" + kind,
+  KOV_LogCommerce(0l, "netdir_journal_active:" + kind + ":" + this.KOVJournalPath(journal, entry),
     Equals(journal.GetEntryState(entry), gameJournalEntryState.Active) ? 1 : 0);
 }
 
@@ -108,21 +153,27 @@ protected cb func OnPageSpawned(widget: ref<inkWidget>, userData: ref<IScriptabl
     };
     let parent = widget as inkCompoundWidget;
     if IsDefined(parent) && IsDefined(this.m_currentPage) {
-      // Keep this shortcut independent of the site's native directory slot
-      // and the browser's LoadWebPage interception chain.
-      let shortcut = new inkCanvas();
-      shortcut.SetSize(540.0, 76.0);
-      shortcut.SetAnchor(inkEAnchor.TopRight);
-      shortcut.SetAnchorPoint(1.0, 0.0);
-      shortcut.SetMargin(0.0, 12.0, 30.0, 0.0);
-      shortcut.Reparent(parent);
-      this.KOVButton(shortcut, "Open KOV Manufacturer", "open", 540.0, true);
+      let link = this.KOVText(parent, "Open KOV Manufacturer", 42, 640.0, HDRColor(0.55, 1.0, 0.88, 1.0));
+      link.SetAnchor(inkEAnchor.TopRight);
+      link.SetAnchorPoint(1.0, 0.0);
+      link.SetMargin(0.0, 12.0, 30.0, 0.0);
+      link.SetInteractive(true);
+      link.RegisterToCallback(n"OnRelease", this, n"OnKOVShortcutReleased");
       KOV_LogCommerce(0l, "netdir_home_shortcut_ready", 1);
     } else {
       KOV_LogCommerce(0l, "netdir_home_shortcut_unavailable", 0);
     };
   };
   return result;
+}
+
+@addMethod(BrowserController)
+private cb func OnKOVShortcutReleased(event: ref<inkPointerEvent>) -> Bool {
+  KOV_LogCommerce(0l, "netdir_shortcut_release", 1);
+  if !event.IsAction(n"click") && !event.IsAction(n"tap") { return false; };
+  KOV_LogCommerce(0l, "netdir_shortcut_clicked", 1);
+  this.KOVOpen();
+  return true;
 }
 
 @wrapMethod(BrowserController)
@@ -180,8 +231,7 @@ private final func KOVButton(parent: ref<inkCompoundWidget>, label: String, acti
   let button = new inkCanvas();
   button.SetSize(width, 70.0);
   button.SetName(StringToName(action));
-  button.SetInteractive(true);
-  button.SetSupportFocus(true);
+
   button.Reparent(parent);
   this.KOVPaint(button, HDRColor(0.19, 0.45, 0.44, 1.0));
   let face = this.KOVPaint(button, selected ? HDRColor(0.12, 0.37, 0.34, 1.0) : HDRColor(0.045, 0.14, 0.16, 1.0));
@@ -190,14 +240,19 @@ private final func KOVButton(parent: ref<inkCompoundWidget>, label: String, acti
   title.SetAnchor(inkEAnchor.CenterLeft);
   title.SetAnchorPoint(0.0, 0.5);
   title.SetMargin(16.0, 0.0, 0.0, 0.0);
-  button.RegisterToCallback(n"OnEnter", this, n"OnKOVEnter");
-  button.RegisterToCallback(n"OnLeave", this, n"OnKOVLeave");
-  button.RegisterToCallback(n"OnRelease", this, n"OnKOVLinkReleased");
+  title.SetName(StringToName(action));
+  title.SetInteractive(true);
+  title.SetSupportFocus(true);
+  title.RegisterToCallback(n"OnEnter", this, n"OnKOVEnter");
+  title.RegisterToCallback(n"OnLeave", this, n"OnKOVLeave");
+  title.RegisterToCallback(n"OnRelease", this, n"OnKOVLinkReleased");
 }
 
 @addMethod(BrowserController)
 private cb func OnKOVEnter(event: ref<inkPointerEvent>) -> Bool {
-  let button = event.GetCurrentTarget() as inkCanvas;
+  let target = event.GetTarget();
+  if !IsDefined(target) { return false; };
+  let button = target.GetParentWidget() as inkCanvas;
   if IsDefined(button) && button.GetNumChildren() >= 2 {
     button.GetWidgetByIndex(0).SetTintColor(HDRColor(0.46, 1.0, 0.86, 1.0));
     button.GetWidgetByIndex(1).SetOpacity(0.55);
@@ -207,7 +262,9 @@ private cb func OnKOVEnter(event: ref<inkPointerEvent>) -> Bool {
 
 @addMethod(BrowserController)
 private cb func OnKOVLeave(event: ref<inkPointerEvent>) -> Bool {
-  let button = event.GetCurrentTarget() as inkCanvas;
+  let target = event.GetTarget();
+  if !IsDefined(target) { return false; };
+  let button = target.GetParentWidget() as inkCanvas;
   if IsDefined(button) && button.GetNumChildren() >= 2 {
     button.GetWidgetByIndex(0).SetTintColor(HDRColor(0.19, 0.45, 0.44, 1.0));
     button.GetWidgetByIndex(1).SetOpacity(1.0);
@@ -579,14 +636,9 @@ private final func KOVRenderHistory(store: ref<KOVOrderStore>) -> Void {
 @addMethod(BrowserController)
 private cb func OnKOVLinkReleased(event: ref<inkPointerEvent>) -> Bool {
   if !event.IsAction(n"click") && !event.IsAction(n"tap") { return false; };
-  let target = event.GetCurrentTarget();
+  let target = event.GetTarget();
   if !IsDefined(target) { return false; };
   let action = NameToString(target.GetName());
-  if Equals(action, "open") {
-    KOV_LogCommerce(0l, "netdir_shortcut_clicked", 1);
-    this.KOVOpen();
-    return true;
-  };
   if !this.kovShown { return false; };
   if Equals(action, "close") { this.KOVClose(); return true; };
   this.kovFeedback = "";
