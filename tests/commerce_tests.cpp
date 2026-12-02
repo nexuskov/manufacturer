@@ -27,6 +27,13 @@ Catalogue TestCatalogue(int price, const char* tierPlus, bool restricted = false
     std::string error;
     if (!result.Register(manifest, error) || !result.Validate(0, true))
         throw std::runtime_error(error);
+    manifest["id"] = "kov.another";
+    product["price"] = 40;
+    product["iconic"] = false;
+    product["records"] = {{"5", "Items.Another"}, {"5+", "Items.Another"}, {"5++", "Items.Another"}};
+    product.erase("requiredCapabilities");
+    if (!result.Register(manifest, error) || !result.Validate(1, true))
+        throw std::runtime_error(error);
     return result;
 }
 
@@ -55,36 +62,87 @@ bool Quotes() {
     return true;
 }
 
+bool QuoteLifecycle() {
+    const auto catalogue = TestCatalogue(150, "Items.Second");
+    const auto changed = TestCatalogue(151, "Items.Second");
+    const std::string key = "kov.independent/prototype";
+    QuoteBook book;
+    CHECK(!book.Attach(0));
+    CHECK(book.Issue(catalogue, key, 0).error == QuoteError::InvalidSession);
+    CHECK(book.Attach(11));
+    auto issued = book.Issue(catalogue, key, 0);
+    CHECK(issued.quote && issued.id != 0);
+    issued.quote->price = 1;
+    CHECK(book.Consume(catalogue, 11, issued.id, 1).error == QuoteError::InsufficientFunds);
+    CHECK(book.Consume(catalogue, 10, issued.id, 150).error == QuoteError::InvalidSession);
+    CHECK(!book.Discard(10, issued.id));
+    CHECK(!book.Attach(11));
+    const auto accepted = book.Consume(catalogue, 11, issued.id, 150);
+    CHECK(accepted.quote && accepted.quote->price == 150);
+    CHECK(book.Consume(catalogue, 11, issued.id, 150).error == QuoteError::UnknownQuote);
+
+    issued = book.Issue(catalogue, key, 2);
+    CHECK(book.Consume(changed, 11, issued.id, 151).error == QuoteError::Changed);
+    CHECK(book.Consume(catalogue, 11, issued.id, 150).error == QuoteError::UnknownQuote);
+    issued = book.Issue(catalogue, key, 1);
+    book.Detach();
+    CHECK(book.Consume(catalogue, 11, issued.id, 150).error == QuoteError::InvalidSession);
+    CHECK(!book.Attach(11));
+    CHECK(book.Attach(12));
+    auto newer = book.Issue(catalogue, key, 1);
+    CHECK(newer.id > issued.id);
+    CHECK(book.Consume(catalogue, 12, issued.id, 150).error == QuoteError::UnknownQuote);
+    CHECK(book.Discard(12, newer.id));
+    CHECK(book.Consume(catalogue, 12, newer.id, 150).error == QuoteError::UnknownQuote);
+
+    for (int i = 0; i < 256; ++i) CHECK(book.Issue(catalogue, key, 1).quote);
+    CHECK(book.Issue(catalogue, key, 1).error == QuoteError::Capacity);
+    CHECK(book.Attach(13));
+    const auto firstSeries = book.Issue(catalogue, key, 1);
+    const auto secondSeries = book.Issue(catalogue, "kov.another/prototype", 1);
+    CHECK(firstSeries.quote && secondSeries.quote && firstSeries.id != secondSeries.id);
+    CHECK(secondSeries.quote->record == "Items.Another" && secondSeries.quote->price == 40);
+    CHECK(book.Consume(catalogue, 13, secondSeries.id, 40).quote == secondSeries.quote);
+    CHECK(book.Consume(catalogue, 13, firstSeries.id, 150).quote == firstSeries.quote);
+    return true;
+}
+
 bool Transitions() {
     using A = OrderEvent;
     using E = EffectState;
     using S = OrderState;
     Transaction order;
-    CHECK(!Advance(order, A::ChargeConfirmed));
+    CHECK(!Advance(order, A::ChargeConfirmed, order.lastAttempt));
     CHECK(Advance(order, A::BeginCharge));
     const auto charging = order;
     CHECK(!Advance(order, A::BeginCharge) && !Advance(order, A::Cancel) && order == charging);
-    CHECK(Advance(order, A::ChargeNotApplied));
+    CHECK(Advance(order, A::ChargeNotApplied, order.lastAttempt));
     CHECK(Advance(order, A::BeginCharge));
-    CHECK(Advance(order, A::ChargeConfirmed) && order.state == S::Paid);
-    CHECK(!Advance(order, A::ChargeConfirmed) && !Advance(order, A::Cancel));
+    CHECK(order.lastAttempt > charging.lastAttempt);
+    CHECK(!Advance(order, A::ChargeConfirmed, charging.lastAttempt));
+    CHECK(!Advance(order, A::ChargeConfirmed));
+    CHECK(Advance(order, A::ChargeConfirmed, order.lastAttempt) && order.state == S::Paid);
+    CHECK(!Advance(order, A::ChargeConfirmed, order.lastAttempt) && !Advance(order, A::Cancel));
     auto refund = order;
     CHECK(Advance(refund, A::BeginRefund));
     CHECK(!Advance(refund, A::BeginRefund));
-    CHECK(Advance(refund, A::RefundNotApplied));
+    const auto firstRefund = refund.lastAttempt;
+    CHECK(Advance(refund, A::RefundNotApplied, firstRefund));
     CHECK(Advance(refund, A::BeginRefund));
+    CHECK(!Advance(refund, A::RefundConfirmed, firstRefund));
     const auto refunding = refund;
-    CHECK(Advance(refund, A::RefundConfirmed) && refund.state == S::Refunded);
-    CHECK(!Advance(refund, A::BeginRefund) && !Advance(refund, A::RefundConfirmed));
+    CHECK(Advance(refund, A::RefundConfirmed, refund.lastAttempt) && refund.state == S::Refunded);
+    CHECK(!Advance(refund, A::BeginRefund) && !Advance(refund, A::RefundConfirmed, refund.lastAttempt));
 
     CHECK(Advance(order, A::StartProcessing) && Advance(order, A::Dispatch) && Advance(order, A::Ready));
     CHECK(Advance(order, A::BeginCollection));
     const auto collecting = order;
     CHECK(!Advance(order, A::BeginRefund) && !Advance(order, A::BeginCollection));
-    CHECK(Advance(order, A::CollectionNotApplied));
+    CHECK(Advance(order, A::CollectionNotApplied, order.lastAttempt));
     CHECK(Advance(order, A::BeginCollection));
-    CHECK(Advance(order, A::CollectionConfirmed) && order.state == S::Collected);
-    CHECK(!Advance(order, A::CollectionConfirmed) && !Advance(order, A::BeginRefund));
+    CHECK(!Advance(order, A::CollectionConfirmed, collecting.lastAttempt));
+    CHECK(Advance(order, A::CollectionConfirmed, order.lastAttempt) && order.state == S::Collected);
+    CHECK(!Advance(order, A::CollectionConfirmed, order.lastAttempt) && !Advance(order, A::BeginRefund));
 
     for (auto interrupted : {charging, refunding, collecting}) {
         CHECK(Advance(interrupted, A::Recover) && interrupted.state == S::RecoveryRequired);
@@ -105,5 +163,5 @@ bool Transitions() {
 }
 
 int main() {
-    return Quotes() && Transitions() ? 0 : 1;
+    return Quotes() && QuoteLifecycle() && Transitions() ? 0 : 1;
 }

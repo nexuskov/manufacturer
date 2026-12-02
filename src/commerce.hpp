@@ -1,13 +1,14 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 
 namespace kov {
 class Catalogue;
 
-enum class QuoteError { None, InvalidSession, InvalidQuality, Unavailable, Changed, InsufficientFunds };
+enum class QuoteError { None, InvalidSession, InvalidQuality, Unavailable, Changed, InsufficientFunds, UnknownQuote, Capacity };
 
 struct Quote {
     std::uint64_t session{};
@@ -30,6 +31,31 @@ QuoteResult MakeQuote(const Catalogue&, std::uint64_t session, const std::string
 QuoteResult ValidateQuote(const Catalogue&, std::uint64_t currentSession, const Quote& issued,
                           std::int64_t availableFunds);
 
+struct IssuedQuote {
+    QuoteError error;
+    std::uint64_t id{};
+    std::optional<Quote> quote;
+};
+
+// Core-owned, in-memory quote tracking. Call from the serialized session owner.
+class QuoteBook {
+public:
+    QuoteBook() = default;
+    QuoteBook(const QuoteBook&) = delete;
+    QuoteBook& operator=(const QuoteBook&) = delete;
+
+    bool Attach(std::uint64_t session);
+    void Detach();
+    IssuedQuote Issue(const Catalogue&, const std::string& key, int quality);
+    QuoteResult Consume(const Catalogue&, std::uint64_t session, std::uint64_t id,
+                        std::int64_t availableFunds);
+    bool Discard(std::uint64_t session, std::uint64_t id);
+
+private:
+    std::uint64_t session_{}, lastSession_{}, lastId_{};
+    std::map<std::uint64_t, Quote> outstanding_;
+};
+
 enum class OrderState {
     PendingPayment, Paid, Processing, InTransit, ReadyForCollection,
     Collected, Cancelled, RefundPending, Refunded, RecoveryRequired
@@ -44,10 +70,12 @@ enum class OrderEvent {
 struct Transaction {
     OrderState state{OrderState::PendingPayment};
     EffectState charge{}, collection{}, refund{};
+    std::uint64_t lastAttempt{};
 
     bool operator==(const Transaction&) const = default;
 };
 
+// Begin events increment lastAttempt. Effect completions must supply that attempt number.
 // Returns false for invalid or repeated events. No game side effects occur here.
-bool Advance(Transaction&, OrderEvent);
+bool Advance(Transaction&, OrderEvent, std::uint64_t attempt = 0);
 }

@@ -1,6 +1,9 @@
 #include "commerce.hpp"
 #include "catalogue.hpp"
 
+#include <limits>
+#include <utility>
+
 namespace kov {
 QuoteResult MakeQuote(const Catalogue& catalogue, std::uint64_t session, const std::string& key,
                       int quality) {
@@ -29,10 +32,51 @@ QuoteResult ValidateQuote(const Catalogue& catalogue, std::uint64_t currentSessi
     return current;
 }
 
+bool QuoteBook::Attach(std::uint64_t session) {
+    if (session <= lastSession_) return false;
+    outstanding_.clear();
+    session_ = lastSession_ = session;
+    return true;
+}
+
+void QuoteBook::Detach() {
+    outstanding_.clear();
+    session_ = 0;
+}
+
+IssuedQuote QuoteBook::Issue(const Catalogue& catalogue, const std::string& key, int quality) {
+    auto result = MakeQuote(catalogue, session_, key, quality);
+    if (!result.quote) return {result.error, 0, std::nullopt};
+    constexpr std::size_t maxOutstanding = 256;
+    if (outstanding_.size() == maxOutstanding || lastId_ == std::numeric_limits<std::uint64_t>::max())
+        return {QuoteError::Capacity, 0, std::nullopt};
+    const auto id = lastId_ + 1;
+    outstanding_.emplace(id, *result.quote);
+    lastId_ = id;
+    return {QuoteError::None, id, std::move(result.quote)};
+}
+
+QuoteResult QuoteBook::Consume(const Catalogue& catalogue, std::uint64_t session,
+                               std::uint64_t id, std::int64_t availableFunds) {
+    if (session == 0 || session != session_) return {QuoteError::InvalidSession, std::nullopt};
+    const auto found = outstanding_.find(id);
+    if (found == outstanding_.end()) return {QuoteError::UnknownQuote, std::nullopt};
+    auto result = ValidateQuote(catalogue, session_, found->second, availableFunds);
+    if (result.error != QuoteError::InsufficientFunds) outstanding_.erase(found);
+    return result;
+}
+
+bool QuoteBook::Discard(std::uint64_t session, std::uint64_t id) {
+    return session != 0 && session == session_ && outstanding_.erase(id) != 0;
+}
+
 namespace {
 bool IsConsistent(const Transaction& order) {
     using S = OrderState;
     using E = EffectState;
+    if (order.lastAttempt == 0 &&
+        (order.charge != E::None || order.collection != E::None || order.refund != E::None))
+        return false;
     switch (order.state) {
     case S::PendingPayment:
         return (order.charge == E::None || order.charge == E::Uncertain) &&
@@ -60,21 +104,24 @@ bool IsConsistent(const Transaction& order) {
 }
 }
 
-bool Advance(Transaction& order, OrderEvent event) {
+bool Advance(Transaction& order, OrderEvent event, std::uint64_t attempt) {
     if (!IsConsistent(order)) return false;
     using S = OrderState;
     using E = EffectState;
     const auto state = order.state;
     const bool effectPending = order.charge == E::Uncertain || order.collection == E::Uncertain ||
                                order.refund == E::Uncertain;
+    const bool matchingAttempt = attempt != 0 && attempt == order.lastAttempt;
+    const bool canBegin = attempt == 0 && order.lastAttempt != std::numeric_limits<std::uint64_t>::max();
     switch (event) {
     case OrderEvent::BeginCharge:
-        if (state != S::PendingPayment || effectPending || order.charge != E::None) return false;
+        if (!canBegin || state != S::PendingPayment || effectPending || order.charge != E::None) return false;
+        ++order.lastAttempt;
         order.charge = E::Uncertain;
         return true;
     case OrderEvent::ChargeConfirmed:
     case OrderEvent::ChargeNotApplied:
-        if (state != S::PendingPayment || order.charge != E::Uncertain) return false;
+        if (!matchingAttempt || state != S::PendingPayment || order.charge != E::Uncertain) return false;
         order.charge = event == OrderEvent::ChargeConfirmed ? E::Confirmed : E::None;
         if (order.charge == E::Confirmed) order.state = S::Paid;
         return true;
@@ -91,13 +138,14 @@ bool Advance(Transaction& order, OrderEvent event) {
         order.state = S::ReadyForCollection;
         return true;
     case OrderEvent::BeginCollection:
-        if (state != S::ReadyForCollection || effectPending || order.collection != E::None)
+        if (!canBegin || state != S::ReadyForCollection || effectPending || order.collection != E::None)
             return false;
+        ++order.lastAttempt;
         order.collection = E::Uncertain;
         return true;
     case OrderEvent::CollectionConfirmed:
     case OrderEvent::CollectionNotApplied:
-        if (state != S::ReadyForCollection || order.collection != E::Uncertain) return false;
+        if (!matchingAttempt || state != S::ReadyForCollection || order.collection != E::Uncertain) return false;
         order.collection = event == OrderEvent::CollectionConfirmed ? E::Confirmed : E::None;
         if (order.collection == E::Confirmed) order.state = S::Collected;
         return true;
@@ -106,16 +154,17 @@ bool Advance(Transaction& order, OrderEvent event) {
         order.state = S::Cancelled;
         return true;
     case OrderEvent::BeginRefund:
-        if (effectPending || order.charge != E::Confirmed || order.collection != E::None ||
+        if (!canBegin || effectPending || order.charge != E::Confirmed || order.collection != E::None ||
             order.refund != E::None) return false;
         if (state != S::Paid && state != S::Processing && state != S::InTransit &&
             state != S::ReadyForCollection && state != S::RefundPending) return false;
+        ++order.lastAttempt;
         order.state = S::RefundPending;
         order.refund = E::Uncertain;
         return true;
     case OrderEvent::RefundConfirmed:
     case OrderEvent::RefundNotApplied:
-        if (state != S::RefundPending || order.refund != E::Uncertain) return false;
+        if (!matchingAttempt || state != S::RefundPending || order.refund != E::Uncertain) return false;
         order.refund = event == OrderEvent::RefundConfirmed ? E::Confirmed : E::None;
         if (order.refund == E::Confirmed) order.state = S::Refunded;
         return true;
