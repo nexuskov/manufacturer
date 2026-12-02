@@ -175,21 +175,41 @@ public final func KOVRemoveDirectoryTile() -> Void {
 protected cb func OnPageSpawned(widget: ref<inkWidget>, userData: ref<IScriptable>) -> Bool {
   let directory = NotEquals(this.kovDirectoryAddress, "") && IsDefined(this.m_currentRequestedPage)
     && Equals(this.m_currentRequestedPage.GetAddress(), "NETdir://ncity.pub") && IsDefined(widget.GetController() as WebPage);
-  if directory {
-    this.KOVMountDirectoryTile();
-  };
   let result = wrappedMethod(widget, userData);
-  if directory && IsDefined(this.kovDirectoryTile) {
-    // The host still owns its stock WebPage and its original link widgets.
-    // Allocate a leading column while keeping the host's grid and page state intact.
-    let margin = widget.GetMargin();
-    let scale = widget.GetScale();
-    widget.SetAnchorPoint(0.0, 0.0);
-    widget.SetMargin(margin.left + 400.0, margin.top, margin.right, margin.bottom);
-    widget.SetScale(Vector2(scale.X * 0.84, scale.Y * 0.84));
-    KOV_LogCommerce(0l, "netdir_kov_tile_mounted_on_initial_directory", 1);
+  if directory {
+    let web = widget.GetController() as WebPage;
+    if web.KOVHasDirectoryTile(this.kovDirectoryAddress) {
+      this.KOVRemoveDirectoryTile();
+      KOV_LogCommerce(0l, "netdir_kov_in_native_grid", 1);
+    } else {
+      // Preserve the known working standalone entry when the host directory
+      // does not expose a KOV slot.
+      this.KOVMountDirectoryTile();
+      if IsDefined(this.kovDirectoryTile) {
+        let margin = widget.GetMargin();
+        let scale = widget.GetScale();
+        widget.SetAnchorPoint(0.0, 0.0);
+        widget.SetMargin(margin.left + 400.0, margin.top, margin.right, margin.bottom);
+        widget.SetScale(Vector2(scale.X * 0.84, scale.Y * 0.84));
+        KOV_LogCommerce(0l, "netdir_kov_standalone_entry", 1);
+      };
+    };
   };
   return result;
+}
+
+@addMethod(WebPage)
+public final func KOVHasDirectoryTile(address: String) -> Bool {
+  let slot: Int32 = 1;
+  while slot <= 60 {
+    let image = this.GetImageRef(this.GetRefName(this.HOME_IMAGE_NAME, slot));
+    if inkWidgetRef.IsValid(image) && inkWidgetRef.IsVisible(image) {
+      let link = inkWidgetRef.GetController(image) as LinkController;
+      if IsDefined(link) && Equals(link.GetLinkAddress(), address) { return true; };
+    };
+    slot += 1;
+  };
+  return false;
 }
 
 @addMethod(BrowserController)
@@ -289,9 +309,9 @@ private final func KOVRow(parent: ref<inkCompoundWidget>, label: String, action:
 }
 
 @addMethod(BrowserController)
-private final func KOVButton(parent: ref<inkCompoundWidget>, label: String, action: String, width: Float, selected: Bool) -> Void {
+private final func KOVButton(parent: ref<inkCompoundWidget>, label: String, action: String, width: Float, selected: Bool) -> ref<inkCanvas> {
   let button = new inkCanvas();
-  button.SetSize(width, 70.0);
+  button.SetSize(width, 78.0);
   button.SetName(StringToName(action));
 
   button.Reparent(parent);
@@ -302,12 +322,18 @@ private final func KOVButton(parent: ref<inkCompoundWidget>, label: String, acti
   title.SetAnchor(inkEAnchor.CenterLeft);
   title.SetAnchorPoint(0.0, 0.5);
   title.SetMargin(16.0, 0.0, 0.0, 0.0);
-  title.SetName(StringToName(action));
-  title.SetInteractive(true);
-  title.SetSupportFocus(true);
-  title.RegisterToCallback(n"OnEnter", this, n"OnKOVEnter");
-  title.RegisterToCallback(n"OnLeave", this, n"OnKOVLeave");
-  title.RegisterToCallback(n"OnRelease", this, n"OnKOVLinkReleased");
+  // The face supplies the entire hit area, in the same local box as the border.
+  // The text is decorative and must never intercept the pointer.
+  title.SetInteractive(false);
+  let hit = this.KOVPaint(button, HDRColor(1.0, 1.0, 1.0, 0.01));
+  hit.SetSize(width, 78.0);
+  hit.SetName(StringToName(action));
+  hit.SetInteractive(true);
+  hit.SetSupportFocus(true);
+  hit.RegisterToCallback(n"OnEnter", this, n"OnKOVEnter");
+  hit.RegisterToCallback(n"OnLeave", this, n"OnKOVLeave");
+  hit.RegisterToCallback(n"OnRelease", this, n"OnKOVLinkReleased");
+  return button;
 }
 
 @addMethod(BrowserController)
@@ -349,24 +375,27 @@ private final func KOVArt(parent: ref<inkCompoundWidget>, artwork: String, width
 @addMethod(BrowserController)
 private final func KOVCard(parent: ref<inkCompoundWidget>, title: String, detail: String, artwork: String, action: String, width: Float) -> Void {
   let card = new inkCanvas();
-  card.SetSize(width, 252.0);
+  card.SetSize(width, 295.0);
   card.Reparent(parent);
   this.KOVPaint(card, HDRColor(0.16, 0.30, 0.32, 1.0));
   let face = this.KOVPaint(card, HDRColor(0.045, 0.105, 0.125, 1.0));
   face.SetMargin(3.0, 3.0, 3.0, 3.0);
-  let row = new inkHorizontalPanel();
-  row.SetAnchor(inkEAnchor.Fill);
-  row.SetPadding(25.0, 19.0, 25.0, 19.0);
-  row.SetChildMargin(inkMargin(0.0, 0.0, 24.0, 0.0));
-  row.Reparent(card);
-  this.KOVArt(row, artwork, 150.0, 150.0);
+  let art = new inkCanvas();
+  art.SetSize(154.0, 154.0);
+  art.SetMargin(24.0, 22.0, 0.0, 0.0);
+  art.Reparent(card);
+  this.KOVArt(art, artwork, 150.0, 150.0);
   let copy = new inkVerticalPanel();
   copy.SetFitToContent(true);
+  copy.SetMargin(198.0, 21.0, 24.0, 0.0);
   copy.SetChildMargin(inkMargin(0.0, 0.0, 0.0, 9.0));
-  copy.Reparent(row);
-  this.KOVText(copy, title, 53, width - 240.0, HDRColor(0.94, 1.0, 0.98, 1.0));
-  this.KOVText(copy, detail, 38, width - 240.0, HDRColor(0.71, 0.86, 0.85, 1.0));
-  this.KOVButton(copy, "View details", action, 320.0, false);
+  copy.Reparent(card);
+  this.KOVText(copy, title, 53, width - 235.0, HDRColor(0.94, 1.0, 0.98, 1.0));
+  this.KOVText(copy, detail, 38, width - 235.0, HDRColor(0.71, 0.86, 0.85, 1.0));
+  let details = this.KOVButton(card, "View details", action, 320.0, false);
+  details.SetAnchor(inkEAnchor.BottomLeft);
+  details.SetAnchorPoint(0.0, 1.0);
+  details.SetMargin(198.0, 0.0, 0.0, 17.0);
 }
 
 @addMethod(BrowserController)
@@ -391,8 +420,8 @@ private final func KOVOpen() -> Void {
   this.KOVPaint(this.kovShell, HDRColor(0.022, 0.055, 0.073, 1.0));
   this.kovPanel = new inkVerticalPanel();
   this.kovPanel.SetAnchor(inkEAnchor.Fill);
-  this.kovPanel.SetPadding(55.0, 30.0, 55.0, 25.0);
-  this.kovPanel.SetChildMargin(inkMargin(0.0, 0.0, 0.0, 10.0));
+  this.kovPanel.SetMargin(62.0, 38.0, 62.0, 30.0);
+  this.kovPanel.SetChildMargin(inkMargin(0.0, 0.0, 0.0, 17.0));
   this.kovPanel.Reparent(this.kovShell);
   this.kovHome = true;
   this.kovShown = true;
@@ -447,7 +476,7 @@ private final func KOVRender() -> Void {
   this.KOVText(panel, this.KOVLocalized("Mod-KOV-Manufacturer-Contact", "KOV Manufacturer"), 82,
     this.kovWidth - 120.0, HDRColor(0.82, 1.0, 0.94, 1.0));
   let nav = this.KOVRail(panel);
-  let tabWidth = (this.kovWidth - 170.0) / 4.0;
+  let tabWidth = (this.kovWidth - 166.0) / 4.0;
   this.KOVButton(nav, "Overview", "overview", tabWidth, this.kovHome);
   this.KOVButton(nav, "Catalogue", "catalogue", tabWidth, !this.kovHome && !this.kovHistory);
   this.KOVButton(nav, "Order history", "history", tabWidth, this.kovHistory);
@@ -485,7 +514,7 @@ private final func KOVPageSize() -> Int32 {
 
 @addMethod(BrowserController)
 private final func KOVCardWidth() -> Float {
-  return (this.kovWidth - 134.0) / Cast<Float>(this.KOVPageSize());
+  return (this.kovWidth - 124.0 - (this.kovCompact ? 0.0 : 14.0)) / Cast<Float>(this.KOVPageSize());
 }
 
 @addMethod(BrowserController)
