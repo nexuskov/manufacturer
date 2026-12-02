@@ -1,0 +1,51 @@
+name: KOV storefront prototype
+on:
+  push:
+    tags: ['kov-storefront-prototype-*']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ZIP_NAME: KOV-Storefront-Prototype.zip
+      ZIP_SHA256: 24bf43ee595d590d9cef7ceef633d4d27c1a172b8cc48a93565961a96748c417
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the existing game-root ZIP
+        run: |
+          zip_path="artifacts/storefront-prototype/$ZIP_NAME"
+          printf '%s  %s\n' "$ZIP_SHA256" "$zip_path" | sha256sum --check
+          python3 - "$zip_path" <<'PY'
+          import sys
+          from zipfile import ZipFile
+
+          with ZipFile(sys.argv[1]) as package:
+              assert package.testzip() is None
+              names = package.namelist()
+              assert len(names) == len(set(names)) == 12
+              assert not any(name.lower().endswith((".zip", ".dll")) for name in names)
+              assert "archive/pc/mod/KOV_StorefrontPrototype.archive" in names
+              assert sum(name.startswith("r6/scripts/KOV_StorefrontPrototype/") and name.endswith(".reds")
+                         for name in names) == 9
+              assert "KOV_StorefrontPrototype_README.txt" in names
+              assert "KOV_StorefrontPrototype_VALIDATION.txt" in names
+          PY
+      - uses: actions/upload-artifact@v7.0.2
+        id: upload
+        with:
+          archive: false
+          path: artifacts/storefront-prototype/KOV-Storefront-Prototype.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ steps.upload.outputs.artifact-id }}
+          path: verified
+          skip-decompress: true
+      - name: Verify the downloaded bytes
+        run: |
+          test "$(find verified -type f | wc -l)" -eq 1
+          printf '%s  %s\n' "$ZIP_SHA256" "verified/$ZIP_NAME" | sha256sum --check
+          unzip -t "verified/$ZIP_NAME"
