@@ -77,3 +77,19 @@ The runtime compiler error was reproduced against the previous source using the 
 **Implemented**: After moving the authored website and its main-page path under `internet_sites`, KOV checks the corrected path without removing the known working grid provider. Arming reports capability, save readiness, active session, busy state, exact typed SMS paths, transaction system and player restrictions individually. The exact SMS contact/thread/message lookups match the notification path and no longer require a reverse lookup on an inactive entry. Tier 2 is accepted only for an active physical-device interaction with a nearby computer passed by the storefront. The same guard applies at charge and collection. Combat, death, braindance, higher tiers, duplicate-operation checks and uncertain-effect recovery remain protected.
 
 **Compiler-verified**: REDscript 0.5.32 validates the new arming and effect paths. WolvenKit round-trip verification covers the new site/page paths and existing SMS hierarchy. In-game journal website registration, the cause of the earlier arming rejection, real purchasing, SMS and collection are pending runtime verification.
+
+
+## Storefront prototype — 2 December 2026
+
+The separate native Ink preview at `NETdir://kov.storefront-preview` reproduces the supplied HTML design. The tester confirmed the catalogue, series navigation, product details, hover/input, delivery selection, confirmation, simulated balance deduction and delivery tracking in-game. The preview does not exercise real currency, inventory, SMS or persistent Core orders.
+
+- [Runtime-tested prototype commit](https://github.com/nexuskov/manufacturer/commit/8e1fd64da17b29c8273856c41d2282e26d38cf14) and [original prototype artifact](https://github.com/nexuskov/manufacturer/actions/runs/46836939679/artifacts/15582848006).
+- [Viewport patch commit](https://github.com/nexuskov/manufacturer/commit/d8a1359414c0d762c788f0874c3b222ea38557be) and [viewport patch artifact](https://github.com/nexuskov/manufacturer/actions/runs/46838985394/artifacts/15584105497). Packaging passed; runtime confirmation is not recorded here.
+- The prototype artifacts were delivered on separate commits, not integrated into Core's source or production package. Keep the preview independent until the UI milestone is complete.
+- The next UI milestone is viewport width/height, native scrolling, readability and interaction. Artwork is placeholder and not a blocker. After UI acceptance, connect the existing series manifest registry (including series themes and artwork), then the existing commerce backend. Do not hardcode the example series in production.
+
+The existing Core storefront is accessible, but the missing native tile frame is unresolved. The latest commerce arming/journal correction is compiler-verified, not yet runtime-verified. Save isolation and actual purchase-to-collection acceptance remain open.
+
+## Repository consolidation
+
+The stacked foundation, order store, commerce, historical checkout, NETdir and ArchiveXL PRs (#5–#10) are ancestors of the latest Core storefront/arming branch. Consolidate their cumulative history as a development baseline, not a production release. The older compiler CI PR #4 contains distinct automation changes; the native workflow still lacks an enforced semantic REDscript step, so do not mark that requirement completed until the CI changes are reconciled and verified. Do not merge the standalone UI prototype into Core yet.
