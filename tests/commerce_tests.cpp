@@ -1,0 +1,109 @@
+#include "catalogue.hpp"
+#include "commerce.hpp"
+
+#include <iostream>
+#include <stdexcept>
+
+#define CHECK(condition) do { \
+    if (!(condition)) { std::cerr << "Failed: " << #condition << " at " << __LINE__ << '\n'; return false; } \
+} while (false)
+
+namespace {
+using namespace kov;
+
+Catalogue TestCatalogue(int price, const char* tierPlus, bool restricted = false) {
+    auto manifest = nlohmann::json::parse(R"({
+        "id":"kov.independent","name":"Independent","version":"1.0.0","apiVersion":1,
+        "minimumCoreVersion":"0.1.0","products":[{
+            "id":"prototype","category":"NewSlot","price":150,"iconic":true,
+            "records":{"5":"Items.First","5+":"Items.Second","5++":"Items.Third"}
+        }]
+    })");
+    auto& product = manifest["products"][0];
+    product["price"] = price;
+    product["records"]["5+"] = tierPlus;
+    if (restricted) product["requiredCapabilities"] = {"unrecognized"};
+    Catalogue result;
+    std::string error;
+    if (!result.Register(manifest, error) || !result.Validate(0, true))
+        throw std::runtime_error(error);
+    return result;
+}
+
+bool Quotes() {
+    auto catalogue = TestCatalogue(150, "Items.Second");
+    const std::string key = "kov.independent/prototype";
+    CHECK(MakeQuote(catalogue, 0, key, 1).error == QuoteError::InvalidSession);
+    CHECK(MakeQuote(catalogue, 9, key, -1).error == QuoteError::InvalidQuality);
+    CHECK(MakeQuote(catalogue, 9, key, 3).error == QuoteError::InvalidQuality);
+    CHECK(MakeQuote(catalogue, 9, "kov.missing/prototype", 1).error == QuoteError::Unavailable);
+    const auto quote = MakeQuote(catalogue, 9, key, 1);
+    CHECK(quote.error == QuoteError::None && quote.quote);
+    const auto& issued = *quote.quote;
+    CHECK(issued.price == 150 && issued.record == "Items.Second" && issued.iconic);
+    CHECK(ValidateQuote(catalogue, 9, issued, 150).quote == quote.quote);
+    CHECK(ValidateQuote(catalogue, 9, issued, 149).error == QuoteError::InsufficientFunds);
+    CHECK(ValidateQuote(catalogue, 10, issued, 200).error == QuoteError::InvalidSession);
+    CHECK(ValidateQuote(TestCatalogue(151, "Items.Second"), 9, issued, 200).error == QuoteError::Changed);
+    CHECK(ValidateQuote(TestCatalogue(150, "Items.New"), 9, issued, 200).error == QuoteError::Changed);
+    auto forged = issued;
+    forged.price = 1;
+    CHECK(ValidateQuote(catalogue, 9, forged, 200).error == QuoteError::Changed);
+    CHECK(MakeQuote(TestCatalogue(150, "Items.Second", true), 9, key, 1).error == QuoteError::Unavailable);
+    catalogue.ResetAvailability();
+    CHECK(ValidateQuote(catalogue, 9, issued, 200).error == QuoteError::Unavailable);
+    return true;
+}
+
+bool Transitions() {
+    using A = OrderEvent;
+    using E = EffectState;
+    using S = OrderState;
+    Transaction order;
+    CHECK(!Advance(order, A::ChargeConfirmed));
+    CHECK(Advance(order, A::BeginCharge));
+    const auto charging = order;
+    CHECK(!Advance(order, A::BeginCharge) && !Advance(order, A::Cancel) && order == charging);
+    CHECK(Advance(order, A::ChargeNotApplied));
+    CHECK(Advance(order, A::BeginCharge));
+    CHECK(Advance(order, A::ChargeConfirmed) && order.state == S::Paid);
+    CHECK(!Advance(order, A::ChargeConfirmed) && !Advance(order, A::Cancel));
+    auto refund = order;
+    CHECK(Advance(refund, A::BeginRefund));
+    CHECK(!Advance(refund, A::BeginRefund));
+    CHECK(Advance(refund, A::RefundNotApplied));
+    CHECK(Advance(refund, A::BeginRefund));
+    const auto refunding = refund;
+    CHECK(Advance(refund, A::RefundConfirmed) && refund.state == S::Refunded);
+    CHECK(!Advance(refund, A::BeginRefund) && !Advance(refund, A::RefundConfirmed));
+
+    CHECK(Advance(order, A::StartProcessing) && Advance(order, A::Dispatch) && Advance(order, A::Ready));
+    CHECK(Advance(order, A::BeginCollection));
+    const auto collecting = order;
+    CHECK(!Advance(order, A::BeginRefund) && !Advance(order, A::BeginCollection));
+    CHECK(Advance(order, A::CollectionNotApplied));
+    CHECK(Advance(order, A::BeginCollection));
+    CHECK(Advance(order, A::CollectionConfirmed) && order.state == S::Collected);
+    CHECK(!Advance(order, A::CollectionConfirmed) && !Advance(order, A::BeginRefund));
+
+    for (auto interrupted : {charging, refunding, collecting}) {
+        CHECK(Advance(interrupted, A::Recover) && interrupted.state == S::RecoveryRequired);
+        CHECK(interrupted.charge == E::Uncertain || interrupted.refund == E::Uncertain ||
+              interrupted.collection == E::Uncertain);
+        const auto snapshot = interrupted;
+        for (int event = 0; event <= static_cast<int>(A::Recover); ++event)
+            CHECK(!Advance(interrupted, static_cast<A>(event)) && interrupted == snapshot);
+    }
+
+    Transaction cancelled;
+    CHECK(Advance(cancelled, A::Cancel) && cancelled.state == S::Cancelled);
+    CHECK(!Advance(cancelled, A::BeginCharge) && !Advance(cancelled, A::Cancel));
+    Transaction corrupt{S::InTransit};
+    CHECK(!Advance(corrupt, A::Ready) && corrupt.state == S::InTransit);
+    return true;
+}
+}
+
+int main() {
+    return Quotes() && Transitions() ? 0 : 1;
+}

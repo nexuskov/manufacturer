@@ -22,12 +22,15 @@ For a runtime smoke test, extract the package to a clean game root. Launch with 
 
 ## Save-bound order smoke test
 
-Use disposable characters and retain a pre-test save for each. The development seed writes a fake paid order without touching inventory or currency. Never use it on a normal playthrough or distribute it with Core.
+Use the Windows Core build from commit `0967ad4` (Actions run [46792735348](https://github.com/nexuskov/manufacturer/actions/runs/46792735348)) and the two matching overlay ZIPs. The Windows build artifact contains the game-root ZIP. The TEST and RESTORE ZIPs each contain only `r6/scripts/KOV/OrderStore.reds`.
 
-1. With the unmodified Core package, create empty saves for characters A and B. Confirm each attaches with `KOV order store ready: 0 orders` in the RED4ext plugin log.
-2. Stage a copy of `r6/scripts/KOV` under `r6/scripts` in a temporary game-root layout. From that layout run `git apply --unidiff-zero /path/to/manufacturer/tests/order-store-smoke/seed.patch`. Install this copy of `OrderStore.reds` over the matching file for the test only.
-3. Launch, load A only, confirm `1 orders` in the log and create a new save. Exit and restore the unmodified Core scripts.
-4. Restart and load A's seeded save. Confirm one order is validated. Load B's save and then A's earlier save. Confirm both show zero orders. Reload A's seeded save and confirm one order again.
-5. Check that the seeded save still validates with no series installed and that no inventory or currency changed. Record the game build, RED4ext version, log excerpts and results. Discard the seeded save and keep the unmodified scripts installed.
+The game root is the **Cyberpunk 2077** folder containing `bin`, `r6`, and `red4ext`. Exit the game completely before extracting any ZIP. Extract into that folder and accept the overwrite prompt for `r6/scripts/KOV/OrderStore.reds`. If asked to create a new folder instead, verify that you selected the game root and installed the Core build first.
 
-This fixture exercises persistence, save isolation and the snapshot validator. Checkout, refunds and collection need their own tests once implemented.
+1. With the unmodified Core installed, use two disposable characters A and B. Create a manual save for each. Keep A's original save. Expect `KOV order store ready: 0 orders` after attaching to either character. Note A's eddies and inventory.
+2. Exit the game. Install the **TEST** ZIP. Launch and load **only A's** original save. The fixture automatically seeds every empty store it encounters. Expect `KOV order store ready: 1 orders`. Make a new manual save for A and exit.
+3. Install the **RESTORE** ZIP before launching again. Load A's seeded save and expect `KOV order store ready: 1 orders` with eddies and inventory unchanged. Load B's save, then A's original save. Each should report `KOV order store ready: 0 orders`. Load A's seeded save again and expect `1 orders`.
+4. Run without registered series for this smoke test. Report the game version, expected and actual counts, and whether A's eddies or inventory changed. Discard the seeded test save when finished. Keep the RESTORE script installed.
+
+Find KOV messages in the newest `<game root>/red4ext/logs/kov-*.log`. The loader writes to `<game root>/red4ext/logs/red4ext-*.log`. If KOV lines are missing, confirm RED4ext logs at info level, check the loader for DLL errors, and check `<game root>/r6/logs/redscript_rCURRENT.log` for script errors. `KOV_RECOVERY_REQUIRED order storage schema or data could not be validated` is a test failure. Capture the KOV and relevant loader or compiler lines and keep the disposable saves available for diagnosis.
+
+The fixture changes test save data without charging or granting items. The production packager reads only the tracked Core script directory. The fixture patch and overlays live outside that directory.

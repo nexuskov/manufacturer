@@ -27,3 +27,11 @@ Strict lint and compilation passed on the Core storage implementation and a temp
 ## Next milestone
 
 After the save-bound smoke test, wire catalogue-backed quotations, payment and reconciliation into the store. Delivery, storefront, independent-series acceptance and release are pending.
+
+## Phase 05 — Offline commerce foundation
+
+`src/commerce.*` and `tests/commerce_tests.cpp` add catalogue-backed quotation and a deterministic order transition model. Quotes carry a stable product key, quality, priced record and session. Confirmation uses a Core-held quote and rechecks the current catalogue and trusted funds. Future UI callbacks should identify a stored quotation by opaque ID. No live quote store or UI endpoint exists yet.
+
+The model rejects invalid transitions and repeat effects on the same order. Charging, refunding, and collecting enter uncertain states before confirmation. An uncertain effect recovered after interruption freezes the order for explicit reconciliation. This guard assumes a trusted caller with serialized access. Durable operation IDs, duplicate checkout protection across orders, restore mapping and world-state reconciliation remain integration work. The native target is independent of the DLL and calls no game APIs.
+
+The persistence test and restoration ZIPs use PR #6 commit `0967ad4`. Both archives contain only the script overlay and sit outside the production packaging inputs. See [testing](testing.md) and [bundle provenance](compatibility.md) before enabling real transactions.

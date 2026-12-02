@@ -26,7 +26,7 @@ jobs:
         run: cmake --preset windows-x64
       - name: Build
         run: cmake --build --preset windows-x64 --parallel 4
-      - name: Catalogue regression tests
+      - name: Native regression tests
         run: ctest --preset windows-x64
       - name: Package and verify game-root ZIP
         run: python tools/package_core.py --dll build/windows-x64/Release/KOV.dll --output package/KOV-Core-windows-x64.zip
