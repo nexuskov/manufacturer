@@ -44,4 +44,12 @@ The development UI now delegates to the same catalogue, native QuoteBook, transa
 
 The service boundary gives a future NETdir controller the stable product key, opaque quote ID, price and order status. Scheduling currently advances on Core service reads during the playtest. NETdir pages, a production scheduling trigger, verified real adapters and reconciliation after a quarantined effect are pending. The live effects gate remains closed.
 
-Strict REDscript lint and compile against the reference bundle, native regressions and the stubbed Lua UI smoke test cover the offline boundary. GitHub Actions publishes the matching Core and development artifacts separately and downloads them again to check their layouts. The [functional playtest](dev-checkout.md) verifies runtime delivery, restart and save isolation together.
+Strict REDscript lint and compile against the reference bundle, native regressions and the stubbed Lua UI smoke test cover the offline boundary. The historical build published the matching Core and development artifacts separately and downloaded them again to check their layouts. The [historical playtest](historical-checkout-playtest.md) verifies runtime delivery, restart and save isolation together.
+
+## In-game shared checkout results
+
+The tester confirmed repeated simulated checkout and collection through funds exhaustion. The uploaded logs show successful compilation and 1/1 resolved products. Order 3 entered recovery after an uncertain effect. The log does not identify the effect or show the subsequent recovery outcome. See [historical checkout evidence](historical-checkout-playtest.md) for the recorded coverage and unverified cases.
+
+## NETdir integration in progress
+
+Core now includes vanilla NETdir hooks for the KOV directory, series list, product details, quotes and save-backed order history. The existing Core store owns the staged real-effect adapters and game-time delivery callback. Live effects are disabled. The delivery notifier only activates an existing KOV journal entry. A cooked KOV journal resource and verified registration path are still required. No runtime NETdir, real-effect, SMS or save-isolation result is claimed. See the [consolidated acceptance procedure](netdir-integration.md).

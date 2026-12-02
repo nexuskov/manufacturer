@@ -45,12 +45,56 @@ enum KOVCommerceEvent {
   Recover = 13
 }
 
-// Only the simulation lane is enabled. Effects return 1 for applied, -1 for
-// definitely unapplied, and 0 for an unknown result.
-public class KOVCommerceEffects {
-  public func Budget() -> Int32 { return -1; }
-  public func Charge(price: Int32) -> Int32 { return -1; }
-  public func Deliver(record: TweakDBID) -> Int32 { return -1; }
+// Live mutations remain disabled until save isolation and effect reconciliation are verified.
+public class KOVLiveEffects {
+  public static func Enabled() -> Bool { return false; }
+
+  private static func Player(game: GameInstance) -> ref<PlayerPuppet> {
+    let playerSystem = GameInstance.GetPlayerSystem(game);
+    let scripts = GameInstance.GetScriptableSystemsContainer(game);
+    if !IsDefined(playerSystem) || !IsDefined(scripts) { return null; };
+    let player = playerSystem.GetLocalPlayerMainGameObject() as PlayerPuppet;
+    let bd = scripts.Get(n"BraindanceSystem") as BraindanceSystem;
+    if !IsDefined(player) || player.IsDead() || player.IsInCombat()
+      || (IsDefined(bd) && bd.GetIsInBraindance()) || PlayerPuppet.GetSceneTier(player) > 1 {
+      return null;
+    };
+    return player;
+  }
+
+  public static func Funds(game: GameInstance) -> Int32 {
+    if !KOVLiveEffects.Enabled() { return -1; };
+    let player = KOVLiveEffects.Player(game);
+    let system = GameInstance.GetTransactionSystem(game);
+    return IsDefined(player) && IsDefined(system) ? system.GetItemQuantity(player, MarketSystem.Money()) : -1;
+  }
+
+  public static func Charge(game: GameInstance, price: Int32) -> Int32 {
+    let before = KOVLiveEffects.Funds(game);
+    if price <= 0 || before < price { return -1; };
+    let player = KOVLiveEffects.Player(game);
+    let system = GameInstance.GetTransactionSystem(game);
+    if !IsDefined(player) || !IsDefined(system) { return -1; };
+    let applied = system.RemoveItemByTDBID(player, t"Items.money", price);
+    let after = system.GetItemQuantity(player, MarketSystem.Money());
+    if applied && after == before - price { return 1; };
+    return 0;
+  }
+
+  public static func Deliver(game: GameInstance, record: TweakDBID) -> Int32 {
+    if !KOVLiveEffects.Enabled() { return -1; };
+    let player = KOVLiveEffects.Player(game);
+    let system = GameInstance.GetTransactionSystem(game);
+    if !IsDefined(player) || !IsDefined(system) || !IsDefined(TweakDBInterface.GetItemRecord(record)) {
+      return -1;
+    };
+    let item = ItemID.FromTDBID(record);
+    let before = system.GetItemQuantity(player, item);
+    let applied = system.GiveItemByTDBID(player, record, 1);
+    let after = system.GetItemQuantity(player, item);
+    if applied && after > before && after - before == 1 { return 1; };
+    return 0;
+  }
 }
 
 // Private persistent fields are owned by Core. These records are never passed to series code.
@@ -71,6 +115,8 @@ public class KOVStoredOrder {
   private persistent let recoveryCode: Int32;
   private persistent let simulated: Bool;
   private persistent let attempt: Int64;
+  private persistent let live: Bool;
+  private persistent let deliveryNotified: Bool;
 
   public static func FromQuote(wire: String, id: Int64, now: Int64) -> ref<KOVStoredOrder> {
     let parts = StrSplit(wire, "|", false);
@@ -87,7 +133,7 @@ public class KOVStoredOrder {
     order.iconic = Equals(parts[4], "1");
     order.createdAt = now;
     order.deliveryAt = now + 60l;
-    order.simulated = true;
+    order.live = true;
     if !order.IsWellFormed() { return null; };
     return order;
   }
@@ -131,16 +177,14 @@ public class KOVStoredOrder {
   }
   public final func Record() -> TweakDBID { return TDBID.Create(this.Decode(this.purchasedRecord)); }
   public final func Progress() -> Int32 { return EnumInt(this.state); }
-  public final func IsSimulation() -> Bool { return this.simulated; }
+  public final func IsLive() -> Bool { return this.live; }
   public final func Due() -> Int64 { return this.deliveryAt; }
-  public final func ReservedCredits() -> Int32 {
-    if !this.simulated || Equals(this.payment, KOVPaymentState.Uncharged)
-      || Equals(this.refund, KOVRefundState.Refunded) { return 0; };
-    return this.price;
-  }
+  public final func DeliveryNotified() -> Bool { return this.deliveryNotified; }
+  public final func MarkDeliveryNotified() -> Void { this.deliveryNotified = true; }
+  public final func Price() -> Int32 { return this.price; }
 
   public final func Apply(event: KOVCommerceEvent, completion: Bool) -> Bool {
-    if !this.simulated { return false; };
+    if !this.simulated && !this.live { return false; };
     let packed = this.attempt * 10000l + Cast<Int64>(EnumInt(this.state)) * 1000l
       + Cast<Int64>(EnumInt(this.payment)) * 100l + Cast<Int64>(EnumInt(this.collection)) * 10l
       + Cast<Int64>(EnumInt(this.refund));
@@ -183,7 +227,8 @@ public class KOVStoredOrder {
     };
 
     if this.attempt < 0l || this.attempt > 922337203685476l { return false; };
-    if this.simulated && (this.deliveryAt <= this.createdAt || (this.attempt == 0l
+    if this.simulated && this.live { return false; };
+    if (this.simulated || this.live) && (this.deliveryAt <= this.createdAt || (this.attempt == 0l
       && NotEquals(this.state, KOVOrderState.PendingPayment)
       && NotEquals(this.state, KOVOrderState.Cancelled))) { return false; };
     let state = EnumInt(this.state);
@@ -233,6 +278,15 @@ public class KOVStoredOrder {
   }
 }
 
+public class KOVDeliveryTick extends DelayCallback {
+  public let store: wref<KOVOrderStore>;
+  public let session: Int64;
+
+  public func Call() -> Void {
+    if IsDefined(this.store) { this.store.TickDelivery(this.session); };
+  }
+}
+
 public class KOVOrderStore extends ScriptableSystem {
   private persistent let schemaVersion: Int32;
   private persistent let nextOrderID: Int64;
@@ -240,6 +294,7 @@ public class KOVOrderStore extends ScriptableSystem {
   private let sessionReady: Bool;
   private let session: Int64;
   private let busy: Bool;
+  private let deliveryQueued: Bool;
 
   public func OnRestored(saveVersion: Int32, gameVersion: Int32) -> Void {
     this.CloseSession();
@@ -261,6 +316,7 @@ public class KOVOrderStore extends ScriptableSystem {
         };
       };
       this.session = KOV_OpenCommerce();
+      this.TickDelivery(this.session);
     };
     KOV_ReportOrderStore(this.sessionReady, this.OrderCount());
   }
@@ -279,6 +335,7 @@ public class KOVOrderStore extends ScriptableSystem {
     this.session = 0l;
     this.sessionReady = false;
     this.busy = false;
+    this.deliveryQueued = false;
   }
 
   public final func Quote(key: String, tier: Int32) -> Int64 {
@@ -293,38 +350,31 @@ public class KOVOrderStore extends ScriptableSystem {
     KOV_DiscardQuote(this.session, id);
   }
 
-  public final func Credits(effects: ref<KOVCommerceEffects>) -> Int32 {
-    if !KOV_IsCommerceActive(this.session) || !IsDefined(effects) { return -1; };
-    let balance = effects.Budget();
-    if balance < 0 { return -1; };
-    for order in this.orders {
-      let reserved = order.ReservedCredits();
-      if reserved > balance { return 0; };
-      balance -= reserved;
-    };
-    return balance;
+  public final func LiveEnabled() -> Bool {
+    return KOVLiveEffects.Enabled() && KOV_IsCommerceActive(this.session);
   }
 
-  public final func Checkout(id: Int64, effects: ref<KOVCommerceEffects>) -> Bool {
-    if this.busy || !KOV_IsCommerceActive(this.session) || !IsDefined(effects) { return false; };
+  public final func CheckoutLive(id: Int64) -> Bool {
+    if this.busy || !this.LiveEnabled() { return false; };
     this.busy = true;
-    let result = this.PlaceOrder(id, effects);
+    let result = this.PlaceOrder(id);
     this.busy = false;
+    if result { this.QueueDelivery(); };
     return result;
   }
 
-  private final func PlaceOrder(id: Int64, effects: ref<KOVCommerceEffects>) -> Bool {
+  private final func PlaceOrder(id: Int64) -> Bool {
     let now = this.Now();
     if now < 0l || this.nextOrderID >= 9223372036854775807l { return false; };
-    let funds = this.Credits(effects);
-    if funds < 0 { return false; };
+    let funds = KOVLiveEffects.Funds(this.GetGameInstance());
+    if funds < 0 || !this.HasDeliveryMessage(this.nextOrderID) { return false; };
     let wire = KOV_ConsumeQuote(this.session, id, funds);
     let order = KOVStoredOrder.FromQuote(wire, this.nextOrderID, now);
     if !IsDefined(order) || !order.Apply(KOVCommerceEvent.BeginCharge, false) { return false; };
     ArrayPush(this.orders, order);
     this.nextOrderID += 1l;
 
-    let effect = effects.Charge(order.ReservedCredits());
+    let effect = KOVLiveEffects.Charge(this.GetGameInstance(), order.Price());
     if effect == 1 {
       order.Apply(KOVCommerceEvent.ChargeConfirmed, true);
       this.Schedule(order, now);
@@ -349,33 +399,38 @@ public class KOVOrderStore extends ScriptableSystem {
     if order.Apply(KOVCommerceEvent.Recover, false) { KOV_ReportCommerceRecovery(order.ID()); };
   }
 
-  private final func SimulationOrder(index: Int32) -> ref<KOVStoredOrder> {
+  private final func HistoryOrder(index: Int32) -> ref<KOVStoredOrder> {
     if !KOV_IsCommerceActive(this.session) || index < 0 || index >= ArraySize(this.orders) { return null; };
-    let order = this.orders[index];
-    return order.IsSimulation() ? order : null;
+    return this.orders[index];
   }
 
-  public final func OrderLabel(index: Int32) -> String {
-    let order = this.SimulationOrder(index);
-    return IsDefined(order) ? order.Key() : "";
+  public final func HistoryLabel(index: Int32) -> String {
+    let order = this.HistoryOrder(index);
+    return IsDefined(order) ? s"#\(order.ID()) \(order.Key()) | \(order.Price()) eddies" : "";
   }
 
-  public final func DeliveryStatus(index: Int32) -> Int32 {
-    let order = this.SimulationOrder(index);
+  public final func IsLiveOrder(index: Int32) -> Bool {
+    let order = this.HistoryOrder(index);
+    return IsDefined(order) && order.IsLive();
+  }
+
+  public final func HistoryStatus(index: Int32) -> Int32 {
+    let order = this.HistoryOrder(index);
     if !IsDefined(order) { return -1; };
     let now = this.Now();
     if !this.busy && now >= 0l { this.Schedule(order, now); };
     return order.Progress();
   }
 
-  public final func Collect(index: Int32, effects: ref<KOVCommerceEffects>) -> Bool {
-    if this.busy || !IsDefined(effects) || this.DeliveryStatus(index) != 4 { return false; };
-    let order = this.SimulationOrder(index);
+  public final func CollectLive(index: Int32) -> Bool {
+    if this.busy || !this.LiveEnabled() || !this.IsLiveOrder(index)
+      || this.HistoryStatus(index) != 4 { return false; };
+    let order = this.HistoryOrder(index);
     let record = order.Record();
     if !IsDefined(TweakDBInterface.GetItemRecord(record)) { return false; };
     if !order.Apply(KOVCommerceEvent.BeginCollection, false) { return false; };
     this.busy = true;
-    let effect = effects.Deliver(record);
+    let effect = KOVLiveEffects.Deliver(this.GetGameInstance(), record);
     if effect == 1 {
       order.Apply(KOVCommerceEvent.CollectionConfirmed, true);
     } else {
@@ -387,6 +442,81 @@ public class KOVOrderStore extends ScriptableSystem {
     };
     this.busy = false;
     return effect == 1;
+  }
+
+  private final func QueueDelivery() -> Void {
+    if this.deliveryQueued || !KOV_IsCommerceActive(this.session) { return; };
+    let delays = GameInstance.GetDelaySystem(this.GetGameInstance());
+    if !IsDefined(delays) { return; };
+    let callback = new KOVDeliveryTick();
+    callback.store = this;
+    callback.session = this.session;
+    this.deliveryQueued = true;
+    delays.DelayCallback(callback, 5.0);
+  }
+
+  public final func TickDelivery(session: Int64) -> Void {
+    if session != this.session || !KOV_IsCommerceActive(session) { return; };
+    this.deliveryQueued = false;
+    let now = this.Now();
+    let pending = this.busy || now < 0l;
+    if !pending {
+      for order in this.orders {
+        // Historical simulation records are readable, but never send live notifications.
+        if order.IsLive() {
+          this.Schedule(order, now);
+          let status = order.Progress();
+          if status >= 1 && status <= 3 {
+            pending = true;
+          } else {
+            if status == 4 && !order.DeliveryNotified() && !this.NotifyDelivery(order) {
+              pending = true;
+            };
+          };
+        };
+      };
+    };
+    if pending { this.QueueDelivery(); };
+  }
+
+  private final func DeliveryMessagePath(id: Int64) -> String {
+    return s"contacts/kov_manufacturer/deliveries/order_\(id)";
+  }
+
+  private final func HasDeliveryMessage(id: Int64) -> Bool {
+    let journal = GameInstance.GetJournalManager(this.GetGameInstance());
+    if !IsDefined(journal) { return false; };
+    let message = journal.GetEntryByString(this.DeliveryMessagePath(id), "gameJournalPhoneMessage");
+    if !IsDefined(message) { return false; };
+    let thread = journal.GetParentEntry(message) as JournalPhoneConversation;
+    return IsDefined(thread) && IsDefined(journal.GetParentEntry(thread) as JournalContact)
+      && NotEquals(journal.GetEntryState(message), gameJournalEntryState.Active);
+  }
+
+  private final func NotifyDelivery(order: ref<KOVStoredOrder>) -> Bool {
+    let game = this.GetGameInstance();
+    if KOVLiveEffects.Funds(game) < 0 { return false; };
+    let journal = GameInstance.GetJournalManager(game);
+    if !IsDefined(journal) { return false; };
+    let contactPath = "contacts/kov_manufacturer";
+    let threadPath = contactPath + "/deliveries";
+    let messagePath = this.DeliveryMessagePath(order.ID());
+    let contact = journal.GetEntryByString(contactPath, "gameJournalContact");
+    let thread = journal.GetEntryByString(threadPath, "gameJournalPhoneConversation");
+    let message = journal.GetEntryByString(messagePath, "gameJournalPhoneMessage");
+    if !IsDefined(contact) || !IsDefined(thread) || !IsDefined(message) { return false; };
+    if NotEquals(journal.GetEntryState(contact), gameJournalEntryState.Active) {
+      journal.ChangeEntryState(contactPath, "gameJournalContact", gameJournalEntryState.Active, JournalNotifyOption.DoNotNotify);
+    };
+    if NotEquals(journal.GetEntryState(thread), gameJournalEntryState.Active) {
+      journal.ChangeEntryState(threadPath, "gameJournalPhoneConversation", gameJournalEntryState.Active, JournalNotifyOption.DoNotNotify);
+    };
+    if NotEquals(journal.GetEntryState(message), gameJournalEntryState.Active) {
+      journal.ChangeEntryState(messagePath, "gameJournalPhoneMessage", gameJournalEntryState.Active, JournalNotifyOption.Notify);
+    };
+    if NotEquals(journal.GetEntryState(message), gameJournalEntryState.Active) { return false; };
+    order.MarkDeliveryNotified();
+    return true;
   }
 
   private final func Now() -> Int64 {
