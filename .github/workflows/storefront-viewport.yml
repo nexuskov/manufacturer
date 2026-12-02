@@ -1,0 +1,50 @@
+name: KOV storefront viewport patch
+on:
+  push:
+    tags: ['kov-storefront-viewport-*']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ZIP_NAME: KOV-Storefront-Viewport-Patch.zip
+      ZIP_SHA256: 246e437069f9190519c9099802f5500979c3c98799a5a469a7d1127c1380310c
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the ZIP contains only changed prototype scripts
+        run: |
+          zip_path="artifacts/storefront-viewport/$ZIP_NAME"
+          printf '%s  %s\n' "$ZIP_SHA256" "$zip_path" | sha256sum --check
+          python3 - "$zip_path" <<'PY'
+          import sys
+          from zipfile import ZipFile
+
+          names = {
+              "kov_page_catalog.reds", "kov_page_checkout.reds", "kov_page_deliveries.reds",
+              "kov_page_detail.reds", "kov_shell.reds", "kov_site.reds", "kov_style.reds",
+          }
+          expected = {"r6/scripts/KOV_StorefrontPrototype/" + name for name in names}
+          with ZipFile(sys.argv[1]) as patch:
+              assert patch.testzip() is None
+              assert len(patch.namelist()) == len(expected)
+              assert set(patch.namelist()) == expected
+          PY
+      - uses: actions/upload-artifact@v7.0.2
+        id: upload
+        with:
+          archive: false
+          path: artifacts/storefront-viewport/KOV-Storefront-Viewport-Patch.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ steps.upload.outputs.artifact-id }}
+          path: verified
+          skip-decompress: true
+      - name: Verify the downloaded bytes
+        run: |
+          test "$(find verified -type f | wc -l)" -eq 1
+          printf '%s  %s\n' "$ZIP_SHA256" "verified/$ZIP_NAME" | sha256sum --check
+          unzip -t "verified/$ZIP_NAME"
