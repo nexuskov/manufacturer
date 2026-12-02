@@ -1,6 +1,8 @@
 #include "catalogue.hpp"
+#include "commerce.hpp"
 #include <RED4ext/RED4ext.hpp>
 #include <Windows.h>
+#include <limits>
 #include <mutex>
 #include <string>
 
@@ -9,6 +11,8 @@ using RED4ext::CString;
 using RED4ext::CStackFrame;
 using RED4ext::IScriptable;
 kov::Catalogue catalogue;
+kov::QuoteBook quotes;
+std::int64_t activeSession{}, lastSession{};
 std::mutex guard;
 RED4ext::v1::PluginHandle pluginHandle{};
 const RED4ext::v1::Sdk* api{};
@@ -114,6 +118,99 @@ void ReportOrderStore(IScriptable*, CStackFrame* frame, bool* out, std::int64_t)
     }
     if (out) *out = ready;
 }
+void OpenCommerce(IScriptable*, CStackFrame* frame, std::int64_t* out, std::int64_t) {
+    frame->code++;
+    std::scoped_lock lock(guard);
+    if (!out) return;
+    *out = 0;
+    if (lastSession == std::numeric_limits<std::int64_t>::max()) return;
+    ++lastSession;
+    if (quotes.Attach(lastSession)) *out = activeSession = lastSession;
+}
+void IsCommerceActive(IScriptable*, CStackFrame* frame, bool* out, std::int64_t) {
+    std::int64_t session{};
+    RED4ext::GetParameter(frame, &session);
+    frame->code++;
+    std::scoped_lock lock(guard);
+    if (out) *out = session > 0 && session == activeSession;
+}
+void CloseCommerce(IScriptable*, CStackFrame* frame, bool* out, std::int64_t) {
+    std::int64_t session{};
+    RED4ext::GetParameter(frame, &session);
+    frame->code++;
+    std::scoped_lock lock(guard);
+    const bool current = session > 0 && session == activeSession;
+    if (current) {
+        quotes.Detach();
+        activeSession = 0;
+    }
+    if (out) *out = current;
+}
+void IssueQuote(IScriptable*, CStackFrame* frame, std::int64_t* out, std::int64_t) {
+    std::int64_t session{};
+    CString key;
+    std::int32_t tier{};
+    RED4ext::GetParameter(frame, &session);
+    RED4ext::GetParameter(frame, &key);
+    RED4ext::GetParameter(frame, &tier);
+    frame->code++;
+    std::scoped_lock lock(guard);
+    if (out) *out = session > 0 && session == activeSession
+        ? static_cast<std::int64_t>(quotes.Issue(catalogue, key.c_str(), tier).id) : 0;
+}
+void QuotePrice(IScriptable*, CStackFrame* frame, std::int32_t* out, std::int64_t) {
+    std::int64_t session{}, id{};
+    RED4ext::GetParameter(frame, &session);
+    RED4ext::GetParameter(frame, &id);
+    frame->code++;
+    std::scoped_lock lock(guard);
+    if (out) *out = quotes.Price(session, id);
+}
+void DiscardQuote(IScriptable*, CStackFrame* frame, bool* out, std::int64_t) {
+    std::int64_t session{}, id{};
+    RED4ext::GetParameter(frame, &session);
+    RED4ext::GetParameter(frame, &id);
+    frame->code++;
+    std::scoped_lock lock(guard);
+    const bool discarded = quotes.Discard(session, id);
+    if (out) *out = discarded;
+}
+void ConsumeQuote(IScriptable*, CStackFrame* frame, CString* out, std::int64_t) {
+    std::int64_t session{}, id{};
+    std::int32_t funds{};
+    RED4ext::GetParameter(frame, &session);
+    RED4ext::GetParameter(frame, &id);
+    RED4ext::GetParameter(frame, &funds);
+    frame->code++;
+    std::scoped_lock lock(guard);
+    if (!out) return;
+    const auto result = quotes.Consume(catalogue, session, id, funds);
+    if (!result.quote) {
+        *out = CString("");
+        return;
+    }
+    const auto& quote = *result.quote;
+    // Manifest tokens cannot contain the separators used by this private bridge.
+    const auto snapshot = quote.key + "|" + quote.record + "|" + std::to_string(quote.quality) +
+                          "|" + std::to_string(quote.price) + "|" + (quote.iconic ? "1" : "0");
+    *out = CString(snapshot.c_str());
+}
+void Transition(IScriptable*, CStackFrame* frame, std::int64_t* out, std::int64_t) {
+    std::int64_t packed{}, attempt{};
+    std::int32_t event{};
+    RED4ext::GetParameter(frame, &packed);
+    RED4ext::GetParameter(frame, &event);
+    RED4ext::GetParameter(frame, &attempt);
+    frame->code++;
+    if (out) *out = kov::AdvancePacked(packed, event, attempt);
+}
+void ReportCommerceRecovery(IScriptable*, CStackFrame* frame, bool* out, std::int64_t) {
+    std::int64_t id{};
+    RED4ext::GetParameter(frame, &id);
+    frame->code++;
+    Log("KOV_RECOVERY_REQUIRED uncertain effect for order " + std::to_string(id), true);
+    if (out) *out = true;
+}
 void RegisterTypes() {}
 void PostRegisterTypes() {
     auto* rtti=RED4ext::CRTTISystem::Get(); if(!rtti)return;
@@ -140,6 +237,15 @@ void PostRegisterTypes() {
     KOV_BIND("ValidateProduct",Validate,"Bool",{"Int32","index"},{"Bool","valid"});
     KOV_BIND("ReportCatalogue",Report,"Bool");
     KOV_BIND("ReportOrderStore",ReportOrderStore,"Bool",{"Bool","ready"},{"Int32","count"});
+    KOV_BIND("OpenCommerce", OpenCommerce, "Int64");
+    KOV_BIND("IsCommerceActive", IsCommerceActive, "Bool", {"Int64","session"});
+    KOV_BIND("CloseCommerce", CloseCommerce, "Bool", {"Int64","session"});
+    KOV_BIND("IssueQuote", IssueQuote, "Int64", {"Int64","session"}, {"String","key"}, {"Int32","tier"});
+    KOV_BIND("QuotePrice", QuotePrice, "Int32", {"Int64","session"}, {"Int64","id"});
+    KOV_BIND("DiscardQuote", DiscardQuote, "Bool", {"Int64","session"}, {"Int64","id"});
+    KOV_BIND("ConsumeQuote", ConsumeQuote, "String", {"Int64","session"}, {"Int64","id"}, {"Int32","funds"});
+    KOV_BIND("Transition", Transition, "Int64", {"Int64","packed"}, {"Int32","event"}, {"Int64","attempt"});
+    KOV_BIND("ReportCommerceRecovery", ReportCommerceRecovery, "Bool", {"Int64","id"});
 #undef KOV_BIND
 }
 }

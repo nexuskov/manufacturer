@@ -50,6 +50,7 @@ public:
     QuoteResult Consume(const Catalogue&, std::uint64_t session, std::uint64_t id,
                         std::int64_t availableFunds);
     bool Discard(std::uint64_t session, std::uint64_t id);
+    std::int32_t Price(std::uint64_t session, std::uint64_t id) const;
 
 private:
     std::uint64_t session_{}, lastSession_{}, lastId_{};
@@ -78,4 +79,6 @@ struct Transaction {
 // Begin events increment lastAttempt. Effect completions must supply that attempt number.
 // Returns false for invalid or repeated events. No game side effects occur here.
 bool Advance(Transaction&, OrderEvent, std::uint64_t attempt = 0);
+// Decimal wire format: attempt * 10000 + state * 1000 + charge * 100 + collection * 10 + refund.
+std::int64_t AdvancePacked(std::int64_t packed, int event, std::int64_t attempt);
 }

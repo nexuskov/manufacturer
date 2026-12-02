@@ -1,27 +1,25 @@
 # Development checkout playtest
 
-This optional Cyberpunk overlay gives a disposable save 500 test credits. Buy and collect a test parcel through the KOV catalogue. Purchases, delivery deadlines and collected parcel receipts are stored in that save. The overlay has no real eddy or inventory operations. It uses a development ledger separate from the Core order store and does not change Core files.
+The optional CET interface drives the native Core quote engine and the existing save-bound KOVOrderStore. It supplies simulated currency and inventory effects. Core handles quotation, single use, order insertion, transition validation, game-time scheduling, collection and recovery. No real player funds or inventory operations are enabled.
 
 ## Install
 
-1. Use a disposable save and a Core build containing the manifest v1 catalogue and the restored order store, such as commit `0967ad4` from [Windows build 46792735348](https://github.com/nexuskov/manufacturer/actions/runs/46792735348). Leave the persistence TEST overlay removed.
-2. Install a game-compatible Cyber Engine Tweaks build if it is missing. CET is used by this development UI. The Core DLL and its production package have no CET dependency.
-3. Exit the game. Extract the development-checkout ZIP into the game root containing `bin`, `r6`, and `red4ext`. The archive contains only three additive files listed below. No build, patch, or source editing is required.
-4. Launch and load a disposable save. Open the CET overlay using your configured CET overlay key. Look for **KOV Development Checkout**. The first launch should show **500 test credits**, **Vitality Sample**, and **0 orders** in an empty save.
+1. Download **KOV-Core-windows-x64** and **KOV-Development-Checkout** from the same GitHub Actions run. Each Actions download contains an inner game-root ZIP.
+2. With the game closed, extract the inner Core ZIP and then the inner development ZIP into the Cyberpunk 2077 folder containing `bin`, `r6`, and `red4ext`. The current Core package must overwrite the earlier Core files. Do not apply the earlier persistence TEST or RESTORE overlays over this build.
+3. Install RED4ext, REDscript and a game-compatible Cyber Engine Tweaks build. CET is required by the development UI only. Use disposable saves. Open the configured CET overlay and find **KOV Development Checkout**.
+4. The overlay should show 500 test credits and **Vitality Sample**. Core discovers the sample through its manifest, so the fixture requires no Core rebuild or changes to register a different series.
 
-## Play and verify save isolation
+## Functional test
 
-1. On character A, make a manual pre-purchase save. Note real eddies and inventory. In the overlay, choose **Quote Vitality Sample** and **Confirm sandbox purchase**. Expect 380 test credits, one **In transit** parcel, and no active confirmation until a new quote is requested.
-2. Close the overlay and allow at least one in-game minute to pass. Use the game's Skip Time menu where available. Open the overlay and expect **Ready**. Choose **Collect test parcel**. A subsequent frame should show **Collected** with no collection button. Verify real eddies and inventory did not change.
-3. Save A again. Exit the game and restart. Load A's post-purchase save and expect 380 credits and one collected receipt. Load character B and A's older pre-purchase save and expect 500 credits and zero receipts in each. Return to A's post-purchase save and expect 380 credits and one collected receipt again.
-4. Verify Core order isolation in the same session if you still have the original seeded Core save. With the original RESTORE script installed, load B and A's pre-seed save, each expecting `KOV order store ready: 0 orders`. Return to A's seeded Core save, expecting `KOV order store ready: 1 orders`. The developer overlay receipt count is separate from the KOV order-store log.
-5. For a funds check, make four purchases on a disposable save and request a fifth quote for the same product. The price remains 120 and the balance is 20. The overlay should show **Insufficient test credits**.
-
-Core logs are under `red4ext/logs/kov-*.log`. The sample must resolve in Core before it appears in the overlay. For missing scripts check `r6/logs/redscript_rCURRENT.log`. If a Core log reports an item-record collision, use a test installation without the competing series. Game load, CET UI and save isolation require this playtest even when offline checks pass.
+1. Make a manual save on a disposable character A. Note real eddies and inventory. Quote **Vitality Sample**, then confirm once. Expect 380 test credits, exactly one new Core order, and **In transit**. Reopening the UI must not repeat checkout.
+2. Close the overlay and allow one game minute to pass. Use the game's Skip Time menu where available. Open the overlay and collect the **Ready** test parcel. Expect **Collected** and no further collection button. Verify eddies and inventory are unchanged.
+3. Save A again and restart the game. Load A's post-purchase save and verify the collected Core order and 380 credits. Load character B and A's older pre-purchase save and verify the new order is absent from both. Return to A's post-purchase save and verify it is present exactly once. If a save started with the old seeded order, use the change in count and the visible test-order label to distinguish the two. Older seeded orders remain readable and are not actionable in the simulation lane.
+4. On another disposable save, switch **Next charge: normal** to **Next charge: unknown result** and place one sandbox order. Expect **Recovery required**, no collection button and `KOV_RECOVERY_REQUIRED uncertain effect for order <id>` in the KOV log. The uncertain amount remains reserved. Save and restart and verify the order stays quarantined without repeating the effect.
+5. Find Core logs under `red4ext/logs/kov-*.log` and script errors under `r6/logs/redscript_rCURRENT.log`. Record the game build, counts, states and whether real eddies and inventory changed.
 
 ## Uninstall
 
-Exit Cyberpunk. Remove these files from the game root and keep the original Core files. Discard disposable saves made with the overlay or keep their pre-install versions.
+Exit the game, remove the three paths below, and retain Core. Discard disposable playtest saves or return to their pre-install versions.
 
 - `red4ext/plugins/KOV/series/kov.dev-checkout.json`
 - `r6/scripts/KOVDevCheckout/Checkout.reds`

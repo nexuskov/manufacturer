@@ -38,8 +38,10 @@ The model rejects invalid transitions and repeat effects on the same order. Char
 
 The persistence test and restoration ZIPs use PR #6 commit `0967ad4`. Both archives contain only the script overlay and sit outside the production packaging inputs. See [testing](testing.md) and [bundle provenance](compatibility.md) before enabling real transactions.
 
-## Development checkout playtest
+## Shared Core checkout playtest
 
-`tests/dev-checkout/game-root` is an additive game-root overlay with one independently registered development manifest, a generic checkout and game-time parcel script, and an optional CET overlay. The script revalidates the selected stable key, record, price and test balance at confirmation. Its development ledger derives balance from accepted orders and keeps delivery deadlines and collected receipts per save. It calls no real currency or inventory mutation API and leaves the original Core order store in place. The script is an integration harness. The offline C++ commerce model remains the production foundation.
+The development UI now delegates to the same catalogue, native QuoteBook, transaction transition rules and save-bound KOVOrderStore intended for the production storefront. Core writes simulated orders into the existing order array, reserves uncertain charges, schedules delivery on game time, and rejects repeat collection. Interrupted effects enter recovery instead of replaying on attach. Added order fields default safely for old saves and old seeded records remain readable. The fixture has no persistent ledger and contains only a manifest, an adapter and the CET UI.
 
-Strict REDscript lint and compilation against the reference bundle passed. The Lua overlay smoke test passed with stubbed game APIs. The development archive is packaged separately from Core. Follow the [playtest](dev-checkout.md) to verify game timing, collection, restart and isolation of both the development receipts and Core orders before enabling real effects.
+The service boundary gives a future NETdir controller the stable product key, opaque quote ID, price and order status. Scheduling currently advances on Core service reads during the playtest. NETdir pages, a production scheduling trigger, verified real adapters and reconciliation after a quarantined effect are pending. The live effects gate remains closed.
+
+Strict REDscript lint and compile against the reference bundle, native regressions and the stubbed Lua UI smoke test cover the offline boundary. GitHub Actions publishes the matching Core and development artifacts separately and downloads them again to check their layouts. The [functional playtest](dev-checkout.md) verifies runtime delivery, restart and save isolation together.

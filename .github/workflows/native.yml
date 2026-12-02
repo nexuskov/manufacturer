@@ -1,6 +1,11 @@
 name: KOV native build
 on:
   workflow_dispatch:
+    inputs:
+      development_checkout:
+        description: Build the development checkout overlay
+        type: boolean
+        default: false
   pull_request:
     paths:
       - 'src/**'
@@ -9,6 +14,7 @@ on:
       - 'CMakeLists.txt'
       - 'CMakePresets.json'
       - 'tools/package_core.py'
+      - 'tools/package_dev_checkout.py'
       - 'LICENSE'
       - '.github/workflows/native.yml'
 concurrency:
@@ -22,6 +28,22 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Determine whether a development build is needed
+        id: development
+        shell: bash
+        env:
+          REQUESTED: ${{ inputs.development_checkout }}
+        run: |
+          build=false
+          if [[ "$REQUESTED" == "true" ]]; then
+            build=true
+          elif [[ "$GITHUB_EVENT_NAME" == "pull_request" ]] &&
+            ! git diff --quiet HEAD^1 HEAD -- tests/dev-checkout/game-root tools/package_dev_checkout.py; then
+            build=true
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
       - name: Configure
         run: cmake --preset windows-x64
       - name: Build
@@ -36,3 +58,26 @@ jobs:
           path: package/KOV-Core-windows-x64.zip
           if-no-files-found: error
           retention-days: 7
+      - name: Package development checkout overlay
+        if: steps.development.outputs.build == 'true'
+        run: python tools/package_dev_checkout.py package/KOV-Development-Checkout.zip --core package/KOV-Core-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        if: steps.development.outputs.build == 'true'
+        with:
+          name: KOV-Development-Checkout
+          path: package/KOV-Development-Checkout.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/download-artifact@v4
+        if: steps.development.outputs.build == 'true'
+        with:
+          name: KOV-Development-Checkout
+          path: build/downloaded-test
+      - uses: actions/download-artifact@v4
+        if: steps.development.outputs.build == 'true'
+        with:
+          name: KOV-Core-windows-x64
+          path: build/downloaded-core
+      - name: Verify the uploaded archives
+        if: steps.development.outputs.build == 'true'
+        run: python tools/package_dev_checkout.py build/downloaded-test/KOV-Development-Checkout.zip --verify-only --core build/downloaded-core/KOV-Core-windows-x64.zip

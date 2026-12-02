@@ -73,12 +73,14 @@ bool QuoteLifecycle() {
     auto issued = book.Issue(catalogue, key, 0);
     CHECK(issued.quote && issued.id != 0);
     issued.quote->price = 1;
+    CHECK(book.Price(11, issued.id) == 150 && book.Price(10, issued.id) == 0);
     CHECK(book.Consume(catalogue, 11, issued.id, 1).error == QuoteError::InsufficientFunds);
     CHECK(book.Consume(catalogue, 10, issued.id, 150).error == QuoteError::InvalidSession);
     CHECK(!book.Discard(10, issued.id));
     CHECK(!book.Attach(11));
     const auto accepted = book.Consume(catalogue, 11, issued.id, 150);
     CHECK(accepted.quote && accepted.quote->price == 150);
+    CHECK(book.Price(11, issued.id) == 0);
     CHECK(book.Consume(catalogue, 11, issued.id, 150).error == QuoteError::UnknownQuote);
 
     issued = book.Issue(catalogue, key, 2);
@@ -104,6 +106,34 @@ bool QuoteLifecycle() {
     CHECK(secondSeries.quote->record == "Items.Another" && secondSeries.quote->price == 40);
     CHECK(book.Consume(catalogue, 13, secondSeries.id, 40).quote == secondSeries.quote);
     CHECK(book.Consume(catalogue, 13, firstSeries.id, 150).quote == firstSeries.quote);
+    return true;
+}
+
+bool ScriptBridge() {
+    using A = OrderEvent;
+    const auto apply = [](std::int64_t snapshot, A event, std::int64_t attempt = 0) {
+        return AdvancePacked(snapshot, static_cast<int>(event), attempt);
+    };
+    const auto charging = apply(0, A::BeginCharge);
+    CHECK(charging == 10100);
+    CHECK(apply(charging, A::BeginCharge) == -1);
+    CHECK(apply(charging, A::Recover) == 19100);
+    CHECK(apply(19100, A::ChargeConfirmed, 1) == -1);
+    auto order = apply(charging, A::ChargeConfirmed, 1);
+    CHECK(order == 11200);
+    order = apply(order, A::StartProcessing);
+    order = apply(order, A::Dispatch);
+    CHECK(order == 13200);
+    CHECK(apply(order, A::BeginCollection) == -1);
+    order = apply(order, A::Ready);
+    order = apply(order, A::BeginCollection);
+    CHECK(order == 24210);
+    CHECK(apply(order, A::CollectionConfirmed, 1) == -1);
+    order = apply(order, A::CollectionConfirmed, 2);
+    CHECK(order == 25220);
+    CHECK(apply(order, A::BeginCollection) == -1);
+    CHECK(AdvancePacked(-1, 0, 0) == -1);
+    CHECK(AdvancePacked(0, 100, 0) == -1);
     return true;
 }
 
@@ -163,5 +193,5 @@ bool Transitions() {
 }
 
 int main() {
-    return Quotes() && QuoteLifecycle() && Transitions() ? 0 : 1;
+    return Quotes() && QuoteLifecycle() && ScriptBridge() && Transitions() ? 0 : 1;
 }

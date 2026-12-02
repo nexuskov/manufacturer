@@ -48,7 +48,7 @@ IssuedQuote QuoteBook::Issue(const Catalogue& catalogue, const std::string& key,
     auto result = MakeQuote(catalogue, session_, key, quality);
     if (!result.quote) return {result.error, 0, std::nullopt};
     constexpr std::size_t maxOutstanding = 256;
-    if (outstanding_.size() == maxOutstanding || lastId_ == std::numeric_limits<std::uint64_t>::max())
+    if (outstanding_.size() == maxOutstanding || lastId_ == std::numeric_limits<std::int64_t>::max())
         return {QuoteError::Capacity, 0, std::nullopt};
     const auto id = lastId_ + 1;
     outstanding_.emplace(id, *result.quote);
@@ -68,6 +68,12 @@ QuoteResult QuoteBook::Consume(const Catalogue& catalogue, std::uint64_t session
 
 bool QuoteBook::Discard(std::uint64_t session, std::uint64_t id) {
     return session != 0 && session == session_ && outstanding_.erase(id) != 0;
+}
+
+std::int32_t QuoteBook::Price(std::uint64_t session, std::uint64_t id) const {
+    if (session == 0 || session != session_) return 0;
+    const auto found = outstanding_.find(id);
+    return found == outstanding_.end() ? 0 : found->second.price;
 }
 
 namespace {
@@ -177,4 +183,22 @@ bool Advance(Transaction& order, OrderEvent event, std::uint64_t attempt) {
     }
     return false;
 }
+std::int64_t AdvancePacked(std::int64_t packed, int event, std::int64_t attempt) {
+    constexpr auto maxAttempt = (std::numeric_limits<std::int64_t>::max() - 9999) / 10000;
+    if (packed < 0 || attempt < 0 || event < 0 || event > static_cast<int>(OrderEvent::Recover))
+        return -1;
+    Transaction order{
+        static_cast<OrderState>(packed / 1000 % 10),
+        static_cast<EffectState>(packed / 100 % 10),
+        static_cast<EffectState>(packed / 10 % 10),
+        static_cast<EffectState>(packed % 10),
+        static_cast<std::uint64_t>(packed / 10000)
+    };
+    if (!Advance(order, static_cast<OrderEvent>(event), attempt) || order.lastAttempt > maxAttempt)
+        return -1;
+    return static_cast<std::int64_t>(order.lastAttempt) * 10000 + static_cast<int>(order.state) * 1000 +
+           static_cast<int>(order.charge) * 100 + static_cast<int>(order.collection) * 10 +
+           static_cast<int>(order.refund);
+}
+
 }

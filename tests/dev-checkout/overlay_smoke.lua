@@ -1,30 +1,38 @@
--- Run from the repository root with Lua 5.4. CET and the game system are stubbed.
+-- Run from the repository root with Lua 5.4. CET and REDscript services are stubbed.
 local events, messages = {}, {}
 local click, balance, quote, order, status
-local system = {}
+local nextQuote = 10
+local store, dev, effects = {}, {}, {}
 
-function system:Credits() return balance end
-function system:ProductCount() return 1 end
-function system:ProductKey() return "kov.fixture/sample" end
-function system:ProductName() return "Sample" end
-function system:PrepareQuote(key, tier)
+function dev:Effects() return effects end
+function dev:ProductCount() return 1 end
+function dev:ProductKey() return "kov.fixture/sample" end
+function dev:ProductName() return "Sample" end
+function effects:SetUnknownCharge(value) self.unknown = value end
+
+function store:Credits(adapter) assert(adapter == effects); return balance end
+function store:Quote(key, tier)
     assert(key == "kov.fixture/sample" and tier == 0)
-    quote = 120
+    nextQuote = nextQuote + 1
+    quote = nextQuote
     return quote
 end
-function system:QuotedPrice() return quote end
-function system:ClearQuote() quote = 0 end
-function system:Checkout()
-    assert(quote == 120 and balance >= quote)
-    balance, quote, order, status = balance - quote, 0, 1, 0
-    return true
+function store:QuotePrice(id) return id == quote and 120 or 0 end
+function store:DiscardQuote(id)
+    assert(id ~= nil)
+    if id == quote then quote = nil end
 end
-function system:ParcelCount() return order end
-function system:ParcelStatus() return status end
-function system:ParcelLabel() return "kov.fixture/sample" end
-function system:Collect(index)
-    assert(index == 0 and status == 1)
-    status = 2
+function store:Checkout(id, adapter)
+    assert(id == quote and balance >= 120 and adapter == effects)
+    balance, quote, order, status = balance - 120, nil, order + 1, adapter.unknown and 9 or 3
+    return status == 3
+end
+function store:OrderCount() return order end
+function store:DeliveryStatus() return status end
+function store:OrderLabel() return "kov.fixture/sample" end
+function store:Collect(index, adapter)
+    assert(index == 0 and status == 4 and adapter == effects)
+    status = 5
     return true
 end
 
@@ -32,8 +40,9 @@ Game = {
     GetPlayer = function() return true end,
     GetScriptableSystemsContainer = function()
         return {Get = function(_, name)
+            if name == "KOV.Core.KOVOrderStore" then return store end
             assert(name == "KOV.DevCheckout.KOVDevCheckoutSystem")
-            return system
+            return dev
         end}
     end
 }
@@ -59,19 +68,26 @@ local function frame(button)
     if button then assert(click == nil, button) end
 end
 
-balance, quote, order = 500, 0, 0
+balance, order = 500, 0
 events.onOverlayOpen()
 frame("Quote Sample##kov.fixture/sample")
 assert(messages["Sample / Tier 5 | 120 test credits"])
 frame("Confirm sandbox purchase")
-assert(balance == 380 and quote == 0 and order == 1)
+assert(balance == 380 and quote == nil and order == 1)
 assert(messages["#1 kov.fixture/sample | In transit"])
-status = 1
+status = 4
 frame("Collect test parcel##0")
-assert(status == 2)
+assert(status == 5)
 frame()
 assert(messages["#1 kov.fixture/sample | Collected"])
 frame("Quote Sample##kov.fixture/sample")
 events.onOverlayClose()
-assert(quote == 0)
-print("Development overlay checkout and collection passed")
+assert(quote == nil)
+
+events.onOverlayOpen()
+frame("Quote Sample##kov.fixture/sample")
+frame("Next charge: normal")
+frame("Confirm sandbox purchase")
+assert(order == 2 and status == 9 and effects.unknown == false)
+assert(messages["#2 kov.fixture/sample | Recovery required"])
+print("Development UI routed checkout, collection and recovery to the Core service")
