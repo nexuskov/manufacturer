@@ -3,6 +3,16 @@ import KOV.Core.*
 @addField(BrowserController)
 private let kovPanel: ref<inkVerticalPanel>;
 @addField(BrowserController)
+private let kovShell: ref<inkCanvas>;
+@addField(BrowserController)
+private let kovWidth: Float;
+@addField(BrowserController)
+private let kovCompact: Bool;
+@addField(BrowserController)
+private let kovHome: Bool;
+@addField(BrowserController)
+private let kovDevSettings: Bool;
+@addField(BrowserController)
 private let kovPreviousPage: wref<inkWidget>;
 @addField(BrowserController)
 private let kovPreviousAddress: String;
@@ -16,6 +26,8 @@ private let kovProduct: String;
 private let kovSeries: String;
 @addField(BrowserController)
 private let kovTier: Int32;
+@addField(BrowserController)
+private let kovDetailPage: Int32;
 @addField(BrowserController)
 private let kovHistory: Bool;
 @addField(BrowserController)
@@ -32,19 +44,37 @@ protected cb func OnUninitialize() -> Bool {
   return wrappedMethod();
 }
 
-@wrapMethod(BrowserController)
-protected cb func OnPageSpawned(widget: inkWidget, userData: IScriptable) -> Bool {
-  let result = wrappedMethod(widget, userData);
-  if IsDefined(this.m_currentRequestedPage)
-    && Equals(this.m_currentRequestedPage.GetAddress(), "NETdir://ncity.pub") {
-    let parent = widget as inkCompoundWidget;
-    if IsDefined(parent) {
-      let link = this.KOVRow(parent, "KOV Manufacturer", "open");
-      link.SetAnchor(inkEAnchor.TopRight);
-      link.SetAnchorPoint(1.0, 0.0);
-      link.SetMargin(0.0, 12.0, 30.0, 0.0);
+@wrapMethod(BrowserGameController)
+protected cb func OnInitialize() -> Bool {
+  let owner = this.GetOwnerEntity() as GameObject;
+  if IsDefined(owner) {
+    let journal = GameInstance.GetJournalManager(owner.GetGame());
+    if IsDefined(journal) {
+      this.KOVActivateWebsite(journal, "internet/kov_manufacturer/store", "gameJournalInternetPage");
+      this.KOVActivateWebsite(journal, "internet/kov_manufacturer", "gameJournalInternetSite");
     };
   };
+  return wrappedMethod();
+}
+
+@addMethod(BrowserGameController)
+private final func KOVActivateWebsite(journal: ref<JournalManager>, path: String, kind: String) -> Void {
+  let entry = journal.GetEntryByString(path, kind);
+  if !IsDefined(entry) {
+    KOV_LogCommerce(0l, "netdir_journal_missing:" + kind, 0);
+    return;
+  };
+  if NotEquals(journal.GetEntryState(entry), gameJournalEntryState.Active)
+    && !journal.ChangeEntryState(path, kind, gameJournalEntryState.Active, JournalNotifyOption.DoNotNotify) {
+    KOV_LogCommerce(0l, "netdir_journal_activation_failed:" + kind, 0);
+  };
+}
+
+@wrapMethod(BrowserController)
+protected cb func OnPageSpawned(widget: ref<inkWidget>, userData: ref<IScriptable>) -> Bool {
+  let result = wrappedMethod(widget, userData);
+  // A non-KOV async page load must not leave the browser showing an old KOV surface.
+  if this.kovShown { this.KOVClose(); };
   return result;
 }
 
@@ -66,22 +96,111 @@ private final func KOVStore() -> ref<KOVOrderStore> {
 }
 
 @addMethod(BrowserController)
-private final func KOVRow(parent: ref<inkCompoundWidget>, label: String, action: String) -> ref<inkText> {
-  let row = new inkText();
-  row.SetFontFamily("base\\gameplay\\gui\\fonts\\raj\\raj.inkfontfamily");
-  row.SetFontSize(28);
-  row.SetText(label);
-  row.SetFitToContent(true);
-  row.SetWrapping(true, 760.0);
-  row.SetMargin(0.0, 4.0, 0.0, 4.0);
-  row.Reparent(parent);
-  if NotEquals(action, "") {
-    row.SetName(StringToName(action));
-    row.SetTintColor(HDRColor(0.31, 0.90, 0.87, 1.0));
-    row.SetInteractive(true);
-    row.RegisterToCallback(n"OnRelease", this, n"OnKOVLinkReleased");
+private final func KOVPaint(parent: ref<inkCompoundWidget>, color: HDRColor) -> ref<inkRectangle> {
+  let surface = new inkRectangle();
+  surface.SetAnchor(inkEAnchor.Fill);
+  surface.SetTintColor(color);
+  surface.Reparent(parent);
+  return surface;
+}
+
+@addMethod(BrowserController)
+private final func KOVText(parent: ref<inkCompoundWidget>, label: String, size: Int32, width: Float, color: HDRColor) -> ref<inkText> {
+  let text = new inkText();
+  text.SetFontFamily("base\\gameplay\\gui\\fonts\\raj\\raj.inkfontfamily");
+  text.SetFontStyle(n"Medium");
+  text.SetFontSize(size);
+  text.SetTintColor(color);
+  text.SetText(label);
+  text.SetWrapping(true, width);
+  text.SetFitToContent(true);
+  text.Reparent(parent);
+  return text;
+}
+
+@addMethod(BrowserController)
+private final func KOVRow(parent: ref<inkCompoundWidget>, label: String, action: String) -> Void {
+  if Equals(label, "") { return; };
+  if Equals(action, "") {
+    this.KOVText(parent, label, 46, this.kovWidth - 180.0, HDRColor(0.86, 0.93, 0.92, 1.0));
+  } else {
+    this.KOVButton(parent, label, action, 650.0, false);
   };
-  return row;
+}
+
+@addMethod(BrowserController)
+private final func KOVButton(parent: ref<inkCompoundWidget>, label: String, action: String, width: Float, selected: Bool) -> Void {
+  let button = new inkCanvas();
+  button.SetSize(width, 70.0);
+  button.SetName(StringToName(action));
+  button.SetInteractive(true);
+  button.SetSupportFocus(true);
+  button.Reparent(parent);
+  this.KOVPaint(button, HDRColor(0.19, 0.45, 0.44, 1.0));
+  let face = this.KOVPaint(button, selected ? HDRColor(0.12, 0.37, 0.34, 1.0) : HDRColor(0.045, 0.14, 0.16, 1.0));
+  face.SetMargin(3.0, 3.0, 3.0, 3.0);
+  let title = this.KOVText(button, label, 42, width - 32.0, HDRColor(0.87, 1.0, 0.95, 1.0));
+  title.SetAnchor(inkEAnchor.CenterLeft);
+  title.SetAnchorPoint(0.0, 0.5);
+  title.SetMargin(16.0, 0.0, 0.0, 0.0);
+  button.RegisterToCallback(n"OnEnter", this, n"OnKOVEnter");
+  button.RegisterToCallback(n"OnLeave", this, n"OnKOVLeave");
+  button.RegisterToCallback(n"OnRelease", this, n"OnKOVLinkReleased");
+}
+
+@addMethod(BrowserController)
+private cb func OnKOVEnter(event: ref<inkPointerEvent>) -> Bool {
+  let button = event.GetCurrentTarget() as inkCanvas;
+  if IsDefined(button) && button.GetNumChildren() >= 2 {
+    button.GetWidgetByIndex(0).SetTintColor(HDRColor(0.46, 1.0, 0.86, 1.0));
+    button.GetWidgetByIndex(1).SetOpacity(0.55);
+  };
+  return true;
+}
+
+@addMethod(BrowserController)
+private cb func OnKOVLeave(event: ref<inkPointerEvent>) -> Bool {
+  let button = event.GetCurrentTarget() as inkCanvas;
+  if IsDefined(button) && button.GetNumChildren() >= 2 {
+    button.GetWidgetByIndex(0).SetTintColor(HDRColor(0.19, 0.45, 0.44, 1.0));
+    button.GetWidgetByIndex(1).SetOpacity(1.0);
+  };
+  return true;
+}
+
+@addMethod(BrowserController)
+private final func KOVArt(parent: ref<inkCompoundWidget>, artwork: String, width: Float, height: Float) -> Void {
+  let image = new inkImage();
+  let icon = TDBID.Create(artwork);
+  if Equals(artwork, "") || !IsDefined(TweakDBInterface.GetUIIconRecord(icon)) {
+    icon = t"UIIcon.ItemShadow_Cyberware";
+  };
+  image.SetSize(width, height);
+  image.Reparent(parent);
+  InkImageUtils.RequestSetImage(this, image, icon);
+}
+
+@addMethod(BrowserController)
+private final func KOVCard(parent: ref<inkCompoundWidget>, title: String, detail: String, artwork: String, action: String, width: Float) -> Void {
+  let card = new inkCanvas();
+  card.SetSize(width, 252.0);
+  card.Reparent(parent);
+  this.KOVPaint(card, HDRColor(0.16, 0.30, 0.32, 1.0));
+  let face = this.KOVPaint(card, HDRColor(0.045, 0.105, 0.125, 1.0));
+  face.SetMargin(3.0, 3.0, 3.0, 3.0);
+  let row = new inkHorizontalPanel();
+  row.SetAnchor(inkEAnchor.Fill);
+  row.SetPadding(25.0, 19.0, 25.0, 19.0);
+  row.SetChildMargin(inkMargin(0.0, 0.0, 24.0, 0.0));
+  row.Reparent(card);
+  this.KOVArt(row, artwork, 150.0, 150.0);
+  let copy = new inkVerticalPanel();
+  copy.SetFitToContent(true);
+  copy.SetChildMargin(inkMargin(0.0, 0.0, 0.0, 9.0));
+  copy.Reparent(row);
+  this.KOVText(copy, title, 53, width - 240.0, HDRColor(0.94, 1.0, 0.98, 1.0));
+  this.KOVText(copy, detail, 38, width - 240.0, HDRColor(0.71, 0.86, 0.85, 1.0));
+  this.KOVButton(copy, "View details", action, 320.0, false);
 }
 
 @addMethod(BrowserController)
@@ -92,11 +211,19 @@ private final func KOVOpen() -> Void {
   this.kovPreviousPage = this.m_currentPage;
   this.kovPreviousAddress = this.m_currentRequestedPage.GetAddress();
   this.kovPreviousPage.SetVisible(false);
+  let size = parent.GetSize();
+  this.kovWidth = size.X > 1200.0 ? size.X : 2800.0;
+  this.kovCompact = this.kovWidth < 2200.0;
+  this.kovShell = new inkCanvas();
+  this.kovShell.SetAnchor(inkEAnchor.Fill);
+  this.kovShell.Reparent(parent);
+  this.KOVPaint(this.kovShell, HDRColor(0.022, 0.055, 0.073, 1.0));
   this.kovPanel = new inkVerticalPanel();
-  this.kovPanel.SetAnchor(inkEAnchor.TopLeft);
-  this.kovPanel.SetFitToContent(true);
-  this.kovPanel.SetMargin(44.0, 28.0, 0.0, 0.0);
-  this.kovPanel.Reparent(parent);
+  this.kovPanel.SetAnchor(inkEAnchor.Fill);
+  this.kovPanel.SetPadding(55.0, 30.0, 55.0, 25.0);
+  this.kovPanel.SetChildMargin(inkMargin(0.0, 0.0, 0.0, 10.0));
+  this.kovPanel.Reparent(this.kovShell);
+  this.kovHome = true;
   this.kovShown = true;
   inkTextRef.SetText(this.m_addressText, "NETdir://kov.manufacturer");
   this.KOVRender();
@@ -106,8 +233,9 @@ private final func KOVOpen() -> Void {
 public final func KOVClose() -> Void {
   if !this.kovShown { return; };
   this.KOVDiscard();
-  let parent = this.kovPanel.GetParentWidget() as inkCompoundWidget;
-  if IsDefined(parent) { parent.RemoveChild(this.kovPanel); };
+  let parent = this.kovShell.GetParentWidget() as inkCompoundWidget;
+  if IsDefined(parent) { parent.RemoveChild(this.kovShell); };
+  this.kovShell = null;
   if IsDefined(this.kovPreviousPage) { this.kovPreviousPage.SetVisible(true); };
   inkTextRef.SetText(this.m_addressText, this.kovPreviousAddress);
   this.kovPanel = null;
@@ -118,8 +246,10 @@ public final func KOVClose() -> Void {
   this.kovFeedback = "";
   this.kovPage = 0;
   this.kovTier = 0;
+  this.kovDetailPage = 0;
   this.kovHistory = false;
   this.kovConfirmDevelopment = false;
+  this.kovDevSettings = false;
 }
 
 @addMethod(BrowserController)
@@ -141,58 +271,144 @@ private final func KOVRender() -> Void {
   let panel = this.kovPanel;
   if !IsDefined(panel) { return; };
   panel.RemoveAllChildren();
-  this.KOVRow(panel, "KOV Manufacturer", "");
-  this.KOVRow(panel, this.KOVLocalized("Mod-KOV-Manufacturer-Catalogue", "Catalogue"), "catalogue");
-  this.KOVRow(panel, this.KOVLocalized("Mod-KOV-Manufacturer-OrderHistory", "Order history"), "history");
-  this.KOVRow(panel, "Return to NETdir", "close");
+  this.KOVText(panel, this.KOVLocalized("Mod-KOV-Manufacturer-Contact", "KOV Manufacturer"), 82,
+    this.kovWidth - 120.0, HDRColor(0.82, 1.0, 0.94, 1.0));
+  let nav = this.KOVRail(panel);
+  let tabWidth = (this.kovWidth - 170.0) / 4.0;
+  this.KOVButton(nav, "Overview", "overview", tabWidth, this.kovHome);
+  this.KOVButton(nav, "Catalogue", "catalogue", tabWidth, !this.kovHome && !this.kovHistory);
+  this.KOVButton(nav, "Order history", "history", tabWidth, this.kovHistory);
+  this.KOVButton(nav, "Return to NETdir", "close", tabWidth, false);
   if NotEquals(this.kovFeedback, "") { this.KOVRow(panel, this.kovFeedback, ""); };
   let store = this.KOVStore();
-  if IsDefined(store) && store.DevelopmentAvailable() {
-    if store.LiveEnabled() {
-      this.KOVRow(panel, "Development transactions enabled", "");
-      this.KOVRow(panel, "Disable real effects", "disarm");
+  if this.kovHome {
+    this.KOVRenderHome(store);
+  } else {
+    if this.kovHistory {
+      this.KOVRenderHistory(store);
     } else {
-      if this.kovConfirmDevelopment {
-        this.KOVRow(panel, "Purchases and collection change eddies and inventory. Use a disposable save.", "");
-        this.KOVRow(panel, "Confirm: enable real effects on this disposable save", "arm");
+      if NotEquals(this.kovProduct, "") {
+        this.KOVRenderProduct(store);
       } else {
-        this.KOVRow(panel, "Enable development transactions", "request-arm");
+        this.KOVRenderDirectory();
       };
     };
   };
-  if this.kovHistory {
-    this.KOVRenderHistory(store);
-    return;
-  };
-  if NotEquals(this.kovProduct, "") {
-    this.KOVRenderProduct(store);
-    return;
-  };
+}
 
+@addMethod(BrowserController)
+private final func KOVRail(parent: ref<inkCompoundWidget>) -> ref<inkHorizontalPanel> {
+  let rail = new inkHorizontalPanel();
+  rail.SetFitToContent(true);
+  rail.SetChildMargin(inkMargin(0.0, 0.0, 14.0, 0.0));
+  rail.Reparent(parent);
+  return rail;
+}
+
+@addMethod(BrowserController)
+private final func KOVPageSize() -> Int32 {
+  return this.kovCompact ? 1 : 2;
+}
+
+@addMethod(BrowserController)
+private final func KOVCardWidth() -> Float {
+  return (this.kovWidth - 134.0) / Cast<Float>(this.KOVPageSize());
+}
+
+@addMethod(BrowserController)
+private final func KOVExcerpt(value: String, limit: Int32) -> String {
+  return StrLen(value) > limit ? StrMid(value, 0, limit) + "…" : value;
+}
+
+@addMethod(BrowserController)
+private final func KOVProductTitle(index: Int32) -> String {
+  return this.KOVLocalized(KOV_ProductField(index, "nameLocKey"), KOV_ProductField(index, "name"));
+}
+
+@addMethod(BrowserController)
+private final func KOVProductSummary(index: Int32) -> String {
+  let details = KOV_ProductField(index, "category") + " · " + IntToString(KOV_ProductPrice(index)) + " eddies";
+  details += KOV_ProductIconic(index) ? " · Iconic Tier 5–5++" : " · Tier 5–5++";
+  if Equals(KOV_ProductField(index, "flagship"), "true") { details += " · Flagship"; };
+  return details + (KOV_ProductAvailable(index) ? "" : " · Unavailable");
+}
+
+@addMethod(BrowserController)
+private final func KOVProductCard(parent: ref<inkCompoundWidget>, index: Int32) -> Void {
+  this.KOVCard(parent, this.KOVExcerpt(this.KOVProductTitle(index), 44),
+    this.KOVExcerpt(KOV_ProductField(index, "seriesName") + " · " + this.KOVProductSummary(index), 110), KOV_ProductField(index, "artwork"),
+    "product:" + KOV_ProductField(index, "key"), this.KOVCardWidth());
+}
+
+@addMethod(BrowserController)
+private final func KOVRenderHome(store: ref<KOVOrderStore>) -> Void {
+  let panel = this.kovPanel;
+  this.KOVRow(panel, "Precision cyberware from independent KOV series. Explore the catalogue and track deliveries here.", "");
+  this.KOVText(panel, "Featured flagships", 58, this.kovWidth - 120.0, HDRColor(0.55, 0.95, 0.88, 1.0));
+  let cards = this.KOVRail(panel);
+  let i: Int32 = 0;
+  let shown: Int32 = 0;
+  while i < KOV_ProductCount() && shown < this.KOVPageSize() {
+    if Equals(KOV_ProductField(i, "flagship"), "true") {
+      this.KOVProductCard(cards, i);
+      shown += 1;
+    };
+    i += 1;
+  };
+  if shown == 0 { this.KOVRow(panel, "No featured cyberware is currently registered.", ""); };
+  if IsDefined(store) && store.DevelopmentAvailable() {
+    this.KOVRow(panel, "Playtest settings", "settings");
+    if this.kovDevSettings {
+      if store.LiveEnabled() {
+        this.KOVRow(panel, "Disable real effects", "disarm");
+      } else {
+        if this.kovConfirmDevelopment {
+          this.KOVRow(panel, "Changes eddies and inventory. Use a disposable save.", "");
+          this.KOVRow(panel, "Confirm live effects", "arm");
+        } else {
+          this.KOVRow(panel, "Enable development transactions", "request-arm");
+        };
+      };
+    };
+  };
+}
+
+@addMethod(BrowserController)
+private final func KOVRenderDirectory() -> Void {
+  let panel = this.kovPanel;
   let index: Int32 = 0;
   let row: Int32 = 0;
+  let size = this.KOVPageSize();
+  let first = this.kovPage * size;
   let seen: array<String>;
-  if NotEquals(this.kovSeries, "") {
-    this.KOVRow(panel, this.KOVLocalized(KOV_SeriesField(this.kovSeries, "nameLocKey"),
-      KOV_SeriesField(this.kovSeries, "name")), "");
-    this.KOVRow(panel, this.KOVLocalized(KOV_SeriesField(this.kovSeries, "descriptionLocKey"),
-      KOV_SeriesField(this.kovSeries, "description")), "");
+  if Equals(this.kovSeries, "") {
+    this.KOVText(panel, "Series directory", 58, this.kovWidth - 120.0, HDRColor(0.55, 0.95, 0.88, 1.0));
+  } else {
+    this.KOVText(panel, this.KOVLocalized(KOV_SeriesField(this.kovSeries, "nameLocKey"),
+      KOV_SeriesField(this.kovSeries, "name")), 58, this.kovWidth - 120.0, HDRColor(0.55, 0.95, 0.88, 1.0));
+    this.KOVRow(panel, KOV_SeriesField(this.kovSeries, "branding"), "");
+    this.KOVRow(panel, this.KOVExcerpt(this.KOVLocalized(KOV_SeriesField(this.kovSeries, "descriptionLocKey"),
+      KOV_SeriesField(this.kovSeries, "description")), 170), "");
   };
+  let cards = this.KOVRail(panel);
   while index < KOV_ProductCount() {
     let series = KOV_ProductField(index, "series");
     if Equals(this.kovSeries, "") {
       if !ArrayContains(seen, series) {
         ArrayPush(seen, series);
-        if row >= this.kovPage * 6 && row < (this.kovPage + 1) * 6 {
-          this.KOVRow(panel, KOV_SeriesField(series, "name"), "series:" + series);
+        if row >= first && row < first + size {
+          let description = this.KOVLocalized(KOV_SeriesField(series, "descriptionLocKey"), KOV_SeriesField(series, "description"));
+          let headline = this.KOVFlagship(series);
+          let summary = Equals(headline, "") ? description : "Flagship: " + headline + " · " + description;
+          this.KOVCard(cards, this.KOVExcerpt(this.KOVLocalized(KOV_SeriesField(series, "nameLocKey"),
+            KOV_SeriesField(series, "name")), 44), this.KOVExcerpt(summary, 105),
+            KOV_SeriesField(series, "artwork"), "series:" + series, this.KOVCardWidth());
         };
         row += 1;
       };
     } else {
       if Equals(series, this.kovSeries) {
-        if row >= this.kovPage * 6 && row < (this.kovPage + 1) * 6 {
-          this.KOVRow(panel, KOV_ProductField(index, "name"), "product:" + KOV_ProductField(index, "key"));
-        };
+        if row >= first && row < first + size { this.KOVProductCard(cards, index); };
         row += 1;
       };
     };
@@ -203,9 +419,22 @@ private final func KOVRender() -> Void {
 }
 
 @addMethod(BrowserController)
+private final func KOVFlagship(series: String) -> String {
+  let i: Int32 = 0;
+  while i < KOV_ProductCount() {
+    if Equals(series, KOV_ProductField(i, "series")) && Equals(KOV_ProductField(i, "flagship"), "true") {
+      return this.KOVProductTitle(i);
+    };
+    i += 1;
+  };
+  return "";
+}
+
+@addMethod(BrowserController)
 private final func KOVPagination(count: Int32) -> Void {
-  if this.kovPage > 0 { this.KOVRow(this.kovPanel, "Previous page", "previous"); };
-  if count > (this.kovPage + 1) * 6 { this.KOVRow(this.kovPanel, "Next page", "next"); };
+  let rail = this.KOVRail(this.kovPanel);
+  if this.kovPage > 0 { this.KOVButton(rail, "Previous page", "previous", 330.0, false); };
+  if count > (this.kovPage + 1) * this.KOVPageSize() { this.KOVButton(rail, "Next page", "next", 330.0, false); };
 }
 
 @addMethod(BrowserController)
@@ -213,26 +442,49 @@ private final func KOVRenderProduct(store: ref<KOVOrderStore>) -> Void {
   let index: Int32 = 0;
   while index < KOV_ProductCount() {
     if Equals(this.kovProduct, KOV_ProductField(index, "key")) {
-      this.KOVRow(this.kovPanel, this.KOVLocalized(KOV_ProductField(index, "nameLocKey"),
-        KOV_ProductField(index, "name")), "");
-      this.KOVRow(this.kovPanel, this.KOVLocalized(KOV_ProductField(index, "descriptionLocKey"),
-        KOV_ProductField(index, "description")), "");
-      this.KOVRow(this.kovPanel, KOV_ProductField(index, "category") + " | " + IntToString(KOV_ProductPrice(index)) + " eddies", "");
-      let quality = this.kovTier == 0 ? "Tier 5" : (this.kovTier == 1 ? "Tier 5+" : "Tier 5++");
-      this.KOVRow(this.kovPanel, quality + " (change)", "tier");
+      let layout = this.KOVRail(this.kovPanel);
+      this.KOVArt(layout, KOV_ProductField(index, "artwork"), 315.0, 315.0);
+      let info = new inkVerticalPanel();
+      info.SetFitToContent(true);
+      info.SetChildMargin(inkMargin(0.0, 0.0, 0.0, 12.0));
+      info.Reparent(layout);
+      let width = this.kovWidth - 500.0;
+      this.KOVText(info, this.KOVProductTitle(index), 66, width, HDRColor(0.90, 1.0, 0.96, 1.0));
+      this.KOVText(info, this.KOVProductSummary(index), 43, width, HDRColor(0.68, 0.92, 0.85, 1.0));
+      let description = this.KOVLocalized(KOV_ProductField(index, "descriptionLocKey"), KOV_ProductField(index, "description"));
+      let start = this.kovDetailPage * 200;
+      if StrLen(description) > start {
+        this.KOVText(info, StrMid(description, start, 200), 46, width, HDRColor(0.87, 0.93, 0.94, 1.0));
+      };
+      if this.kovDetailPage > 0 || StrLen(description) > start + 200 {
+        let detailNav = this.KOVRail(info);
+        if this.kovDetailPage > 0 { this.KOVButton(detailNav, "Previous details", "details-prev", 365.0, false); };
+        if StrLen(description) > start + 200 { this.KOVButton(detailNav, "More details", "details-next", 315.0, false); };
+      };
+      let tiers = this.KOVRail(info);
+      this.KOVButton(tiers, "Tier 5", "tier:0", 205.0, this.kovTier == 0);
+      this.KOVButton(tiers, "Tier 5+", "tier:1", 205.0, this.kovTier == 1);
+      this.KOVButton(tiers, "Tier 5++", "tier:2", 205.0, this.kovTier == 2);
       if IsDefined(store) && KOV_ProductAvailable(index) {
-        this.KOVRow(this.kovPanel, "Request quote", "quote");
-        if this.kovQuote > 0l && store.QuotePrice(this.kovQuote) > 0 {
-          this.KOVRow(this.kovPanel, "Quote: " + IntToString(store.QuotePrice(this.kovQuote)) + " eddies", "");
-          if store.LiveEnabled() {
-            this.KOVRow(this.kovPanel, "Confirm purchase", "checkout");
+        let quoted = store.QuotePrice(this.kovQuote);
+        if quoted > 0 {
+          let funds = store.DisplayFunds();
+          let balance = funds < 0 ? "Balance unavailable" : "Available: " + IntToString(funds) + " eddies";
+          this.KOVText(info, "Order total: " + IntToString(quoted) + " eddies · " + balance, 47, width, HDRColor(0.77, 1.0, 0.86, 1.0));
+          if store.LiveEnabled() && funds >= quoted {
+            this.KOVButton(info, "Confirm purchase", "checkout", 470.0, true);
           } else {
-            this.KOVRow(this.kovPanel, "Live checkout is locked. Development builds support explicit opt-in.", "");
+            this.KOVText(info, !store.LiveEnabled() ? "Enable transactions in Overview → Playtest settings." : "Insufficient funds or balance unavailable.", 43, width, HDRColor(1.0, 0.72, 0.47, 1.0));
           };
+          this.KOVButton(info, "Cancel quote", "cancel-quote", 330.0, false);
+        } else {
+          this.KOVButton(info, "Review order", "quote", 430.0, true);
         };
       } else {
-        this.KOVRow(this.kovPanel, "Currently unavailable.", "");
+        let reason = KOV_ProductField(index, "unavailableReason");
+        this.KOVText(info, Equals(reason, "") ? "Currently unavailable." : reason, 43, width, HDRColor(1.0, 0.72, 0.47, 1.0));
       };
+      this.KOVButton(this.kovPanel, "Back to series", "back-series", 355.0, false);
       return;
     };
     index += 1;
@@ -248,13 +500,20 @@ private final func KOVRenderHistory(store: ref<KOVOrderStore>) -> Void {
   };
   let count = store.OrderCount();
   if count == 0 { this.KOVRow(this.kovPanel, "There are no orders in this save.", ""); };
-  let i = this.kovPage * 6;
-  while i < count && i < (this.kovPage + 1) * 6 {
+  let size = this.KOVPageSize();
+  let i = this.kovPage * size;
+  while i < count && i < (this.kovPage + 1) * size {
     let labels: array<String> = ["Pending payment", "Paid", "Processing", "In transit",
       "Ready to collect", "Collected", "Cancelled", "Refund pending", "Refunded", "Recovery required"];
     let status = store.HistoryStatus(i);
     let label = status >= 0 && status < ArraySize(labels) ? labels[status] : "Unavailable";
-    this.KOVRow(this.kovPanel, store.HistoryLabel(i) + " | " + label, "");
+    let band = new inkCanvas();
+    band.SetSize(this.kovWidth - 125.0, 98.0);
+    band.Reparent(this.kovPanel);
+    this.KOVPaint(band, HDRColor(0.06, 0.16, 0.19, 1.0));
+    let entry = this.KOVText(band, store.HistoryLabel(i) + "  ·  " + store.HistoryPayment(i) + "  ·  " + label,
+      44, this.kovWidth - 175.0, HDRColor(0.86, 0.98, 0.94, 1.0));
+    entry.SetMargin(18.0, 14.0, 10.0, 0.0);
     if status == 9 { this.KOVRow(this.kovPanel, "Effect unconfirmed. This order will not retry automatically.", ""); };
     if status == 4 && store.LiveEnabled() && store.IsLiveOrder(i) {
       this.KOVRow(this.kovPanel, "Collect", "collect:" + IntToString(i));
@@ -282,6 +541,32 @@ private cb func OnKOVLinkReleased(event: ref<inkPointerEvent>) -> Bool {
   let parts = StrSplit(action, ":", false);
   if ArraySize(parts) == 0 { return false; };
   switch parts[0] {
+    case "settings":
+      this.kovDevSettings = !this.kovDevSettings;
+      this.kovConfirmDevelopment = false;
+      break;
+    case "overview":
+      this.KOVDiscard();
+      this.kovHome = true;
+      this.kovHistory = false;
+      this.kovProduct = "";
+      this.kovSeries = "";
+      this.kovPage = 0;
+      break;
+    case "back-series":
+      this.KOVDiscard();
+      this.kovProduct = "";
+      this.kovPage = 0;
+      break;
+    case "details-prev":
+      if this.kovDetailPage > 0 { this.kovDetailPage -= 1; };
+      break;
+    case "details-next":
+      this.kovDetailPage += 1;
+      break;
+    case "cancel-quote":
+      this.KOVDiscard();
+      break;
     case "request-arm":
       this.kovConfirmDevelopment = true;
       break;
@@ -298,6 +583,7 @@ private cb func OnKOVLinkReleased(event: ref<inkPointerEvent>) -> Bool {
       this.KOVDiscard();
       break;
     case "catalogue":
+      this.kovHome = false;
       this.KOVDiscard();
       this.kovSeries = "";
       this.kovProduct = "";
@@ -305,6 +591,7 @@ private cb func OnKOVLinkReleased(event: ref<inkPointerEvent>) -> Bool {
       this.kovPage = 0;
       break;
     case "history":
+      this.kovHome = false;
       this.KOVDiscard();
       this.kovHistory = true;
       this.kovPage = 0;
@@ -317,8 +604,12 @@ private cb func OnKOVLinkReleased(event: ref<inkPointerEvent>) -> Bool {
     case "product":
       if ArraySize(parts) != 2 { return false; };
       this.KOVDiscard();
+      this.kovHome = false;
       this.kovProduct = parts[1];
+      let key = StrSplit(this.kovProduct, "/", false);
+      if ArraySize(key) == 2 { this.kovSeries = key[0]; };
       this.kovTier = 0;
+      this.kovDetailPage = 0;
       break;
     case "previous":
       if this.kovPage > 0 { this.kovPage -= 1; };
@@ -328,7 +619,8 @@ private cb func OnKOVLinkReleased(event: ref<inkPointerEvent>) -> Bool {
       break;
     case "tier":
       this.KOVDiscard();
-      this.kovTier = (this.kovTier + 1) % 3;
+      if ArraySize(parts) != 2 { return false; };
+      this.kovTier = Clamp(StringToInt(parts[1], 0), 0, 2);
       break;
     case "quote":
       this.KOVDiscard();

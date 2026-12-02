@@ -1,0 +1,44 @@
+name: KOV storefront playtest
+on:
+  push:
+    tags:
+      - 'kov-storefront-playtest-*'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Confirm native sources match the accepted DLL
+        run: git diff --exit-code c9eac8084c62dd68ab518aa98634cb40df1ffac3 HEAD -- src CMakeLists.txt CMakePresets.json
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46807243901
+          artifact-ids: 15568278860
+          path: build/reused-native
+          skip-decompress: true
+      - name: Reuse the verified acceptance DLL
+        run: |
+          echo '1b908f8fb7bd9820c155c5594a2f2685eca3fd0c5feb1db27ca495fb29bd4b3c  build/reused-native/KOV-Manufacturer-Gameplay-Playtest.zip' | sha256sum --check
+          unzip -p build/reused-native/KOV-Manufacturer-Gameplay-Playtest.zip red4ext/plugins/KOV/KOV.dll > build/reused-native/KOV.dll
+      - name: Package current scripts and resources
+        run: python3 tools/package_core.py --development --dll build/reused-native/KOV.dll --output package/KOV-Manufacturer-Storefront-Playtest.zip
+      - uses: actions/upload-artifact@v7.0.2
+        id: storefront
+        with:
+          archive: false
+          path: package/KOV-Manufacturer-Storefront-Playtest.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ steps.storefront.outputs.artifact-id }}
+          path: build/downloaded-storefront
+          skip-decompress: true
+      - name: Verify the uploaded ZIP
+        run: python3 tools/package_core.py --development --verify-only --dll build/reused-native/KOV.dll --output build/downloaded-storefront/KOV-Manufacturer-Storefront-Playtest.zip

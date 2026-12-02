@@ -16,7 +16,8 @@
         "5": "Items.HealthBooster",
         "5+": "Items.HealthBooster",
         "5++": "Items.HealthBooster"
-      }
+      },
+      "artwork": "UIIcon.ItemShadow_Cyberware"
     }
   ]
 }

@@ -16,7 +16,8 @@
         "5": "Items.FirstAidWhiffV0",
         "5+": "Items.FirstAidWhiffV0",
         "5++": "Items.FirstAidWhiffV0"
-      }
+      },
+      "artwork": "UIIcon.Filter_Cyberware"
     }
   ]
 }

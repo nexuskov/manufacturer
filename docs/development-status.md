@@ -63,3 +63,9 @@ Order diagnostics cover payment and collection intents and results, ready transi
 ## Controlled gameplay acceptance
 
 The tagged Windows acceptance build includes NETdir, ArchiveXL resources and two manifest-only test series. Explicit opt-in is session-scoped and unavailable in production builds. Payment and collection retain the existing intent, evidence and recovery safeguards. Repeated SMS reset and activation and per-order deduplication are covered by the native policy regression. Actual game popup delivery, eddy and inventory changes, recovery, and save isolation remain pending the [single gameplay run](gameplay-playtest.md).
+
+## NETdir storefront redesign
+
+The ArchiveXL journal now supplies a `JournalInternetSite` and its page to the native NETdir grid. The browser registers only KOV's journal entries and leaves site enumeration and pagination to the game. The tile references the vanilla technical-ability icon. The Ink storefront uses opaque surfaces, large type, focusable controls with pointer hover feedback, a compact card layout, featured flagships, product details and tier controls, order totals and balances, and payment and delivery history. The development opt-in is under Playtest settings. Commerce and native manifest sources are unchanged.
+
+The runtime compiler error was reproduced against the previous source using the upstream REDscript 0.5.32 CLI built from tag `v0.5.32`. The previous reference compiler accepted bare class parameters on the callback. Its success was insufficient evidence for the supported compiler. The explicit `ref<inkWidget>` and `ref<IScriptable>` signature, and the rest of Core, pass 0.5.32 lint and semantic compilation against the reference bundle. WolvenKit round-trip checks verified the site/page path and icon alongside the existing contact. Native NETdir grid placement, appearance, controller use, other-mod behavior and all transaction effects must still be checked in-game.

@@ -75,6 +75,68 @@
                   }
                 ]
               }
+            },
+            {
+              "HandleId": "5",
+              "Data": {
+                "$type": "gameJournalPrimaryFolderEntry",
+                "id": "internet",
+                "journalEntryOverrideDataList": [],
+                "entries": [
+                  {
+                    "HandleId": "6",
+                    "Data": {
+                      "$type": "gameJournalInternetSite",
+                      "id": "kov_manufacturer",
+                      "journalEntryOverrideDataList": [],
+                      "shortName": {
+                        "unk1": "1",
+                        "value": "Mod-KOV-Manufacturer-Contact"
+                      },
+                      "mainPagePath": {
+                        "HandleId": "7",
+                        "Data": {
+                          "$type": "gameJournalPath",
+                          "realPath": "internet/kov_manufacturer/store",
+                          "className": {
+                            "$type": "CName",
+                            "$storage": "string",
+                            "$value": "gameJournalInternetPage"
+                          },
+                          "fileEntryIndex": -1
+                        }
+                      },
+                      "textureAtlas": {
+                        "DepotPath": {
+                          "$type": "ResourcePath",
+                          "$storage": "string",
+                          "$value": "base\\gameplay\\gui\\common\\icons\\attributes_icons.inkatlas"
+                        },
+                        "Flags": "Soft"
+                      },
+                      "texturePart": {
+                        "$type": "CName",
+                        "$storage": "string",
+                        "$value": "ico_tech"
+                      },
+                      "ignoredAtDesktop": 0,
+                      "entries": [
+                        {
+                          "HandleId": "8",
+                          "Data": {
+                            "$type": "gameJournalInternetPage",
+                            "id": "store",
+                            "journalEntryOverrideDataList": [],
+                            "address": "NETdir://kov.manufacturer",
+                            "scale": 1.0,
+                            "additionallyFilledFromScripts": 0
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
             }
           ]
         }

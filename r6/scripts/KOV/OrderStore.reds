@@ -129,6 +129,12 @@ public class KOVStoredOrder {
   public final func Due() -> Int64 { return this.deliveryAt; }
   public final func DeliveryNotified() -> Bool { return this.deliveryNotified; }
   public final func MarkDeliveryNotified() -> Void { this.deliveryNotified = true; }
+  public final func PaymentLabel() -> String {
+    if Equals(this.refund, KOVRefundState.Refunded) { return "Refunded"; };
+    if Equals(this.payment, KOVPaymentState.Charged) { return this.simulated ? "Test payment" : "Paid"; };
+    if Equals(this.payment, KOVPaymentState.ChargeUncertain) { return "Payment unconfirmed"; };
+    return "Unpaid";
+  }
   public final func Price() -> Int32 { return this.price; }
 
   public final func Apply(event: KOVCommerceEvent, completion: Bool) -> Bool {
@@ -338,6 +344,16 @@ public class KOVOrderStore extends ScriptableSystem {
     return player;
   }
 
+  public final func DisplayFunds() -> Int32 {
+    if !this.sessionReady || !KOV_IsCommerceActive(this.session) { return -1; };
+    let game = this.GetGameInstance();
+    let players = GameInstance.GetPlayerSystem(game);
+    let transactions = GameInstance.GetTransactionSystem(game);
+    if !IsDefined(players) || !IsDefined(transactions) { return -1; };
+    let player = players.GetLocalPlayerMainGameObject();
+    return IsDefined(player) ? transactions.GetItemQuantity(player, MarketSystem.Money()) : -1;
+  }
+
   private final func Funds(game: GameInstance) -> Int32 {
     if !this.LiveEnabled() { return -1; };
     let player = this.EffectPlayer(game);
@@ -442,6 +458,11 @@ public class KOVOrderStore extends ScriptableSystem {
   public final func HistoryLabel(index: Int32) -> String {
     let order = this.HistoryOrder(index);
     return IsDefined(order) ? s"#\(order.ID()) \(order.Key()) | \(order.Price()) eddies" : "";
+  }
+
+  public final func HistoryPayment(index: Int32) -> String {
+    let order = this.HistoryOrder(index);
+    return IsDefined(order) ? order.PaymentLabel() : "";
   }
 
   public final func IsLiveOrder(index: Int32) -> Bool {

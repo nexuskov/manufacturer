@@ -42,3 +42,7 @@ Series and products may provide `description`, `nameLocKey`, `descriptionLocKey`
 Declare requirements only in the defined arrays of identifiers. A nonempty series `requiredCapabilities` array currently rejects that series. Nonempty product `requiredCapabilities`, `requiredGameContent`, `availabilityRequirements` or `purchaseRestrictions` arrays keep that product unavailable until Core supports those requirements. Other products remain usable after record validation. Changing the meaning of the required manifest contract requires a new API version.
 
 `KOV_ProductField` additionally exposes `name`, `description`, `nameLocKey`, `descriptionLocKey`, `artwork`, `flagship` (string boolean) and `unavailableReason` (unsupported requirements). `KOV_SeriesField(id, field)` exposes series `name`, `description`, `nameLocKey`, `descriptionLocKey`, `artwork`, `branding` and `version`. Keep saved references as stable keys and treat enumeration indexes as temporary.
+
+### Storefront presentation
+
+The storefront reads the optional series and product `artwork` as a TweakDB `UIIcon.*` record. Supply your own icon record or reference an existing one. Empty or unresolved artwork falls back to the vanilla cyberware silhouette. Series `branding` appears on the series page. Product descriptions can include specifications and cover multiple detail pages. Localized display names and descriptions fall back to their manifest strings. The storefront uses the existing quality record mappings, availability checks and price.
