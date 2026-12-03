@@ -50,7 +50,8 @@ def main():
         raise ValueError("KOV.archive has an invalid REDengine archive header")
     for script in sorted((ROOT / "r6/scripts/KOV").rglob("*.reds")):
         files[script.relative_to(ROOT).as_posix()] = script.read_bytes()
-    for name in ("Native.reds", "CatalogueSystem.reds", "OrderStore.reds", "NETdir.reds"):
+    for name in ("Native.reds", "CatalogueSystem.reds", "OrderStore.reds", "NETdir.reds",
+                 "Storefront.reds", "StorefrontCatalogue.reds", "StorefrontInk.reds"):
         if not files.get(f"r6/scripts/KOV/{name}"):
             raise ValueError(f"missing required Core script: {name}")
     if args.development:

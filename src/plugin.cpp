@@ -54,6 +54,34 @@ void Field(IScriptable*,CStackFrame* f,CString* out,std::int64_t) {
     }
     if(out)*out=CString(value);
 }
+void SeriesCount(IScriptable*, CStackFrame* frame, std::int32_t* out, std::int64_t) {
+    frame->code++;
+    std::scoped_lock lock(guard);
+    if (out) *out = catalogue.SeriesCount();
+}
+void SeriesId(IScriptable*, CStackFrame* frame, CString* out, std::int64_t) {
+    std::int32_t position{};
+    RED4ext::GetParameter(frame, &position);
+    frame->code++;
+    std::scoped_lock lock(guard);
+    const auto* series = catalogue.SeriesAt(position);
+    if (out) *out = CString(series ? series->id.c_str() : "");
+}
+void SeriesAccent(IScriptable*, CStackFrame* frame, std::int32_t* out, std::int64_t) {
+    CString id;
+    RED4ext::GetParameter(frame, &id);
+    frame->code++;
+    std::scoped_lock lock(guard);
+    const auto* series = catalogue.GetSeries(id.c_str());
+    if (out) *out = series ? series->accentColor : -1;
+}
+void ProductIndex(IScriptable*, CStackFrame* frame, std::int32_t* out, std::int64_t) {
+    std::int32_t position{};
+    RED4ext::GetParameter(frame, &position);
+    frame->code++;
+    std::scoped_lock lock(guard);
+    if (out) *out = catalogue.ProductIndex(position);
+}
 void SeriesField(IScriptable*, CStackFrame* frame, CString* out, std::int64_t) {
     CString id, field;
     RED4ext::GetParameter(frame, &id);
@@ -70,6 +98,7 @@ void SeriesField(IScriptable*, CStackFrame* frame, CString* out, std::int64_t) {
         else if (key == "descriptionLocKey") value = series->presentation.descriptionLocKey.c_str();
         else if (key == "artwork") value = series->presentation.artwork.c_str();
         else if (key == "branding") value = series->branding.c_str();
+        else if (key == "brandingLocKey") value = series->brandingLocKey.c_str();
         else if (key == "version") value = series->version.c_str();
     }
     if (out) *out = CString(value);
@@ -255,6 +284,10 @@ void PostRegisterTypes() {
     KOV_BIND("AvailableCount",AvailableCount,"Int32");
     KOV_BIND("ProductRecord",Record,"String",{"Int32","index"},{"Int32","tier"});
     KOV_BIND("ProductField",Field,"String",{"Int32","index"},{"String","field"});
+    KOV_BIND("SeriesCount",SeriesCount,"Int32");
+    KOV_BIND("SeriesId",SeriesId,"String",{"Int32","position"});
+    KOV_BIND("SeriesAccent",SeriesAccent,"Int32",{"String","id"});
+    KOV_BIND("ProductIndex",ProductIndex,"Int32",{"Int32","position"});
     KOV_BIND("SeriesField",SeriesField,"String",{"String","id"},{"String","field"});
     KOV_BIND("ProductPrice",Price,"Int32",{"Int32","index"});
     KOV_BIND("ProductIconic",Iconic,"Bool",{"Int32","index"});
