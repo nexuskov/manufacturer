@@ -6,7 +6,7 @@ Use CMake 3.25+, a C++20 compiler and Git. On Linux run `cmake --preset linux-de
 
 ## Semantic REDscript
 
-Use the reference `redscript-cli` with strict `lint` and `compile` support. The MURDERBUX compiler foundation workflow builds it with `cargo +stable build --locked -p redscript-cli` from its `learning/redscript` directory. Supply the executable and a compatible vanilla `final.redscripts` from a private local game installation. Record the game version and bundle SHA-256 when testing release compatibility. Keep the bundle local.
+The Windows packaging workflow requires the [strict CLI and runtime SCC checks](compilers.md). For local semantic validation, use the reference `redscript-cli` with strict `lint` and `compile` support. The MURDERBUX compiler foundation workflow builds it with `cargo +stable build --locked -p redscript-cli` from its `learning/redscript` directory. Supply the executable and a compatible vanilla `final.redscripts` from a private local game installation. Record the game version and bundle SHA-256 when testing release compatibility. Keep the bundle local.
 
 ```sh
 python tools/validate_scripts.py --compiler /path/to/redscript-cli --bundle /path/to/final.redscripts

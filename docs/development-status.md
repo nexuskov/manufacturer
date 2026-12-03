@@ -93,3 +93,18 @@ The existing Core storefront is accessible, but the missing native tile frame is
 ## Repository consolidation
 
 The stacked foundation, order store, commerce, historical checkout, NETdir and ArchiveXL PRs (#5–#10) are ancestors of the latest Core storefront/arming branch. Consolidate their cumulative history as a development baseline, not a production release. The older compiler CI PR #4 contains distinct automation changes; the native workflow still lacks an enforced semantic REDscript step, so do not mark that requirement completed until the CI changes are reconciled and verified. Do not merge the standalone UI prototype into Core yet.
+
+## PR #4 compiler reconciliation
+
+One Windows workflow now gates production and acceptance ZIPs on the native
+RED4ext SDK build, CTest, strict REDscript CLI 1.0.1 lint and compile, and
+the official runtime SCC 0.5.32 compiler. It verifies both ZIP types before
+upload and after download. The old storefront and script-patch publishers
+remain in their historical tags. The pinned baseline lives in a private
+reference repository and requires the documented read-only Actions secret.
+
+The consolidated main sources passed strict 1.0.1 lint and compilation
+with zero diagnostics, and SCC 0.5.32 compiled and emitted a valid output
+bundle. These local runs used Linux binaries built from the upstream tags.
+All three Linux CTest suites and workflow lint passed. Windows Actions
+verification depends on access to the private baseline.
