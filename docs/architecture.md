@@ -15,3 +15,5 @@ Expected path is PendingPayment → Paid → Processing → InTransit → ReadyF
 Read [development status](development-status.md) for what exists today and [compatibility](compatibility.md) for supported targets.
 
 The schema v1 storage foundation uses a Core ScriptableSystem and private persistent order fields. It upgrades only an empty, uninitialized save to v1. Order IDs are sequential positive Int64 values scoped to a save. Original manifest tokens use bounded byte arrays so the snapshot does not need the catalogue to recover product and record names. Attach validates the schema, all records and their IDs before marking the store ready. Restore and detach clear readiness. The current storage milestone exposes diagnostics and has no production order mutation path.
+
+The Windows build runs native regressions, strict REDscript semantic validation and the SCC 0.5.32 compiler before packaging. The [compiler workflow](compilers.md) covers the pinned baseline, release triggers and ZIP checks.
