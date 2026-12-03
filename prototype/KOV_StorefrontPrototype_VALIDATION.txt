@@ -1,0 +1,66 @@
+KOV Manufacturer Storefront Prototype
+Validation report • 3 December 2026
+
+Baseline
+
+Assembled the full prototype from published commit 8e1fd64da17b and
+overlaid the seven scripts from viewport commit d8a1359414c0. The
+published viewport ZIP matched the SHA-256 in its release workflow.
+The demo-data script, optional Browser Extension Framework adapter,
+and cooked placeholder artwork are byte-identical to that baseline.
+
+Changes
+
+- A narrower series rail, tighter header and smaller gutters give more
+  width to the storefront content. The catalogue fits two to four
+  columns. Say 1920 × 1080 NETdir content and the catalogue body is
+  9.3% wider than the prior viewport layout.
+- Product cards share a compact artwork, name, metadata and price
+  layout. Detail, checkout and delivery panels use tighter spacing.
+- Each scrollable pane uses a clipped native inkScrollArea with
+  pointer-scoped mouse-wheel input. Catalogue and deliveries keep their
+  scroll positions when switching views. New orders take the list to
+  the top to show the newly placed item.
+- The shell mounts once per visit. Catalogue pages are built on first
+  visit per series. Clicking the active series or Deliveries again
+  leaves the view in place. Delivery selection and delivery progress
+  update the affected widgets in place. Transient confirmation panes
+  are removed when they close.
+- The existing preview order, balance and delivery logic stays local
+  to the session. The installation includes no KOV Core files.
+
+Compiler
+
+Upstream REDscript v0.5.32 on Linux
+f73003ac55fe41c10a9eecd61352343a3741ddd5
+
+Reference vanilla final.redscripts SHA-256
+b78043064ae90fb80861b0d885d1c8dbcd22070f1db71f20664d19f2d83c4aac
+
+Lint and semantic compilation both passed with zero warnings and zero
+errors in all four configurations. Every compile emitted bytecode.
+
+  Standalone prototype
+  Prototype with KOV Core
+  Prototype with Browser Extension Framework
+  Prototype with both Core and Framework
+
+Core source revision a9ea9b00254c. Framework scripts from the workspace
+MURDERBUX reference at dd94a7d1f120. The exact game version of the
+reference script bundle is unconfirmed. Bytecode caches are excluded
+from the installation ZIP.
+
+Layout and navigation
+
+The layout calculation checked 12 viewport sizes from 5:4 and 4:3 to
+16:9, 21:9, 32:9, portrait and a short wide viewport. Each fit the
+calculated content bounds, retained access to all 12 product cards,
+and allotted more width to the catalogue than the viewport patch.
+The navigation source review checked page ownership, action coverage,
+and the existing back and exit flows.
+
+Cyberpunk 2077 was unavailable in the build environment. The checks
+above cover source and layout math. Ink rendering, actual wheel and
+hover events, and scroll retention in the game still need the acceptance
+run in the README. Reopening the preview after a display-mode change
+remeasures the NETdir viewport.
