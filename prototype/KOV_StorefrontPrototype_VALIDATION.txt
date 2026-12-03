@@ -1,0 +1,138 @@
+KOV Manufacturer Storefront Prototype — Viewport 3
+Validation report • 3 December 2026
+
+Recovered baseline 8e1fd64da17b29c8273856c41d2282e26d38cf14.
+Viewport 3 keeps the original content scale. The shell can use up to 2048
+logical units of width, subject to the available NETdir viewport, and its
+height is 1000 logical units. Mouse-wheel events feed native Ink scroll
+areas. The product grid uses the original three columns and card sizes.
+
+REDscript 0.5.32 lint and SCC runtime compiler CLI passed in both
+standalone and optional Browser Extension Framework configurations.
+Both compiles emitted bytecode with no warnings or errors. Compiler
+source tag v0.5.32, commit f73003ac55fe41c10a9eecd61352343a3741ddd5.
+Reference bundle SHA-256:
+b78043064ae90fb80861b0d885d1c8dbcd22070f1db71f20664d19f2d83c4aac
+
+In-game acceptance is pending. Check wheel input over a product card
+and between cards, scroll boundaries in the catalogue and delivery
+list, and the original hover, click, Back and checkout interactions.
+
+Historical validation for the original prototype follows.
+---------------------------------------------------------
+
+KOV Manufacturer Storefront Prototype
+Validation report • 2 December 2026
+
+Status
+
+Compiler-verified and asset round-trip verified. Cyberpunk 2077 was
+unavailable in the build environment. In-game rendering and input remain
+unverified.
+
+REDscript semantic checks
+
+Both lint and bytecode generation passed without diagnostics against the
+workspace's vanilla final.redscripts reference in four configurations.
+  • Prototype only
+  • Prototype + the existing KOV Core scripts (checkout 00d822e)
+  • Prototype + the workspace Browser Extension Framework scripts
+  • Prototype + KOV Core + Browser Extension Framework
+
+Compiler: upstream REDscript 0.5.32 tag v0.5.32, commit
+f73003ac55fe41c10a9eecd61352343a3741ddd5. Built for Linux from unchanged
+upstream sources with release-equivalent integer overflow settings.
+SHA-256 of the reference bundle
+b78043064ae90fb80861b0d885d1c8dbcd22070f1db71f20664d19f2d83c4aac
+
+Lint logs were checked for diagnostics as well as status. The compile
+command produced a nonempty output bundle for each configuration. Game
+script caches are excluded from the installation ZIP.
+
+Run both compiler commands against an unpacked ZIP.
+  redscript-cli lint -b <vanilla-bundle> -s <prototype-script-dir>
+  redscript-cli compile -b <vanilla-bundle> -s <prototype-script-dir> -o <scratch-output>
+Repeat -s for each dependency source directory. Use a matching game bundle.
+
+Implementation audit
+
+  kov_style.reds
+    Native Raj Medium and Bold, direct HDRColor channels, Ink text wrapping
+    and atlas nine-slicing. Hover uses a non-interactive layer beneath the
+    border and labels. Discounts share a price component.
+  kov_shell.reds
+    Persistent metadata-driven sidebar, delivery counter, simulated balance
+    and grid. The browser content widget supplies viewport width and height.
+    The 1920 × 1080 reference artboard scales uniformly to fit that viewport.
+    Native scroll areas clip catalogue, series and order content. Scroll
+    controls provide an explicit alternate path when content overflows.
+  kov_page_catalog.reds
+    Three columns with shorter All Cyberware cards and taller series cards.
+    All 12 sample products are reachable through the grids.
+  kov_page_detail.reds
+    Product art, description, series-defined stats, capacity and pricing.
+  kov_page_checkout.reds
+    Selected-state delivery cards, fee, total, affordability and order review.
+  kov_page_deliveries.reds
+    Scrollable orders, four progress stages, readiness and collection review.
+  kov_site.reds
+    The original prototype compiled with its framework dependency. Its
+    unhandled pagination, shipping, order and collection actions and
+    repeated sample-order reconstruction were implementation gaps. The new
+    router owns one in-memory demo session per visit. Source checks cover
+    emitted action names, all six views and back transitions. Pointer event
+    signatures match the vanilla bundle. Containers own release callbacks
+    and decorative children are non-interactive. Opening the preview hides
+    the existing content widgets and exit restores their prior visibility.
+  kov_demo_data.reds and kov_browser_extension.reds
+    Series and products are fixture records. Core remains independent of
+    these records. The compatibility listener registers the preview tile
+    only when Browser Extension Framework is available and enabled.
+
+Resource checks and AutoFixer research
+
+The vanilla script bundle exposed BrowserController's content-root anchor
+and journal scaling, plus AutoFixer's manufacturer selection, offers,
+details, pointer hover, scroll reset, affordability and purchase
+notification. The game resource index contains these paths.
+  base/gameplay/gui/world/internet/templates/vehicles/vehicle_website.inkwidget
+  base/gameplay/gui/world/internet/templates/vehicles/web_template_vehicles_00_image_listing.inkwidget
+  base/gameplay/gui/world/internet/templates/vehicles/web_template_vehicles_01_vehicle_details.inkwidget
+  base/gameplay/gui/common/shapes/atlas_shapes_sync.inkatlas
+  base/gameplay/gui/common/shapes/atlas_shapes_sync.xbm
+  base/gameplay/gui/fonts/raj/raj.inkfontfamily
+
+The prototype uses the Raj family and the vanilla shape atlas. Public
+REDscript examples identify the cell_bg and cell_fg parts and enable Ink
+nine-slicing. Their exact corner geometry and slice values depend on
+the installed atlas. The vanilla atlas and AutoFixer widget
+binaries were unavailable, so their contents and geometry could not be
+inspected directly. This build uses procedural Ink for the custom design.
+
+The custom archive contains only storefront.inkatlas and storefront.xbm
+under kov_storefront_prototype/. All 12 product illustrations and five
+navigation glyphs come from the supplied web design's JavaScript.
+WolvenKit CLI 9.1.1 unpacked and reserialized both resources. Static checks
+verified depot paths, 17 named parts in both populated texture slots,
+valid UVs, nonempty alpha in every part and a byte-for-byte match from the
+uncompressed texture buffer to the authored RGBA pixels.
+
+Remaining runtime checks
+
+  • Launch paths, the native Home action, and coexistence with the live
+    KOV Manufacturer tile and unrelated vanilla sites.
+  • Rendered viewport bounds, text legibility, atlas loading and corner
+    thickness, pointer and wheel events, and clipping at scroll edges.
+    The artboard fits at open. Reopening recalculates the fit after a
+    display-mode change.
+  • A complete purchase, simulated debit, manual advance to readiness,
+    collection confirmation and return to catalogue. Real balance, game
+    time, inventory, equipped cyberware and save data are outside the
+    demo state.
+
+References
+https://github.com/jac3km4/redscript/releases/tag/v0.5.32
+https://github.com/NovaAntonsito/Gang-Retaliation-Cyberpunk-2077/blob/main/r6/scripts/GangRetaliation/Menu.reds
+https://github.com/DoctorPresto/Cyberpunk-File-Types/blob/main/inkatlas.txt
+https://wiki.redmodding.org/cyberpunk-2077-modding/for-mod-creators-theory/files-and-what-they-do/file-formats/game-icons-the-inkatlas-file
+https://www.nexusmods.com/cyberpunk2077/mods/10038
