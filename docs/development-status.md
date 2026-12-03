@@ -93,3 +93,25 @@ The existing Core storefront is accessible, but the missing native tile frame is
 ## Repository consolidation
 
 The stacked foundation, order store, commerce, historical checkout, NETdir and ArchiveXL PRs (#5–#10) are ancestors of the latest Core storefront/arming branch. Consolidate their cumulative history as a development baseline, not a production release. The older compiler CI PR #4 contains distinct automation changes; the native workflow still lacks an enforced semantic REDscript step, so do not mark that requirement completed until the CI changes are reconciled and verified. Do not merge the standalone UI prototype into Core yet.
+
+## Approved Ink storefront integrated with Core
+
+The production NETdir route now uses the approved Ink viewport layout
+and reads series and products from the native catalogue. It builds the
+series rail, Flagships view, category filter, cards and detail pages from
+the registry. Series accents and localized branding are additive v1
+manifest fields. Product quality choices, displayed prices, availability,
+quotes and orders use the existing registry and order service. Production
+packaging includes the integrated scripts and excludes all demo data and
+acceptance manifests.
+
+The Linux catalogue, commerce and independent-series tests passed. The
+catalogue tests cover sorted enumeration, stable product indices, legacy
+defaults, theme parsing, empty series and unavailable products. REDscript
+0.5.32 lint and semantic compilation passed against the reference bundle,
+both standalone and with the optional Browser Extension Framework
+scripts, with zero warnings and errors. The manifest schema validated the
+existing fixtures and an extended empty series. A header fixture verified
+production and development package membership. It did not build a Windows
+plugin. Windows build verification and the consolidated in-game acceptance
+run remain pending.

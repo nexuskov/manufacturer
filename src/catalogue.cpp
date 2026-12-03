@@ -1,5 +1,6 @@
 #include "catalogue.hpp"
 #include <algorithm>
+#include <charconv>
 #include <fstream>
 #include <set>
 #include <stdexcept>
@@ -50,6 +51,14 @@ Presentation presentation(const json& entry, std::string name) {
     }
     return result;
 }
+std::int32_t accentColor(const json& entry) {
+    const auto text = optionalText(entry, "accentColor", 7);
+    if (text.size() != 7 || text.front() != '#') return -1;
+    const auto* end = text.data() + text.size();
+    std::uint32_t color{};
+    const auto parsed = std::from_chars(text.data() + 1, end, color, 16);
+    return parsed.ec == std::errc{} && parsed.ptr == end ? static_cast<std::int32_t>(color) : -1;
+}
 bool hasRequirements(const json& entry, const char* field) {
     const auto values = entry.find(field);
     if (values == entry.end()) return false;
@@ -72,12 +81,13 @@ bool Catalogue::Register(const nlohmann::json& m,std::string& error) {
         require(!GetSeries(id),"duplicate series ID");
         require(!hasRequirements(m, "requiredCapabilities"), "unsupported required series capability");
         Series series{id, m.at("version").get<std::string>(), m.at("minimumCoreVersion").get<std::string>(),
-                      optionalText(m, "branding", 128), presentation(m, name)};
+                      optionalText(m, "branding", 128), optionalText(m, "brandingLocKey", 128),
+                      presentation(m, name), accentColor(m)};
         std::array<int,3> min{},ver{},current{};
         require(version(series.version,ver),"invalid series version");
         require(version(series.minimumCoreVersion,min)&&version(Version,current)&&min<=current,"incompatible minimum Core version");
         const auto& entries=m.at("products");
-        require(entries.is_array()&&!entries.empty()&&entries.size()<=256&&products_.size()+entries.size()<=4096,"invalid product count");
+        require(entries.is_array()&&entries.size()<=256&&products_.size()+entries.size()<=4096,"invalid product count");
         std::vector<Product> pending;
         std::set<std::string> keys,records;
         for(const auto& old:products_) {
@@ -120,10 +130,26 @@ bool Catalogue::Register(const nlohmann::json& m,std::string& error) {
             pending.push_back(std::move(p));
         }
         // Publish only after every product has passed validation.
-        products_.reserve(products_.size()+pending.size());
-        series_.reserve(series_.size()+1);
+        products_.reserve(products_.size() + pending.size());
+        productOrder_.reserve(productOrder_.size() + pending.size());
+        series_.reserve(series_.size() + 1);
         series_.push_back(std::move(series));
-        for(auto& product:pending) products_.push_back(std::move(product));
+        for (auto& product : pending) {
+            productOrder_.push_back(Count());
+            products_.push_back(std::move(product));
+        }
+        std::sort(series_.begin(), series_.end(), [](const Series& left, const Series& right) {
+            if (left.presentation.displayOrder != right.presentation.displayOrder)
+                return left.presentation.displayOrder < right.presentation.displayOrder;
+            return left.id < right.id;
+        });
+        std::sort(productOrder_.begin(), productOrder_.end(), [this](int a, int b) {
+            const auto& left = products_[a];
+            const auto& right = products_[b];
+            if (left.presentation.displayOrder != right.presentation.displayOrder)
+                return left.presentation.displayOrder < right.presentation.displayOrder;
+            return left.key < right.key;
+        });
         error.clear();
         return true;
     } catch(const std::exception& e) { error=e.what(); return false; }
@@ -173,20 +199,20 @@ const Series* Catalogue::GetSeries(const std::string& id) const {
     });
     return found == series_.end() ? nullptr : &*found;
 }
+const Series* Catalogue::SeriesAt(int position) const {
+    return position >= 0 && position < SeriesCount() ? &series_[position] : nullptr;
+}
+int Catalogue::SeriesCount() const { return static_cast<int>(series_.size()); }
+int Catalogue::ProductIndex(int position) const {
+    return position >= 0 && position < Count() ? productOrder_[position] : -1;
+}
 std::vector<std::string> Catalogue::List(const std::string& series, const std::string& category) const {
-    std::vector<const Product*> matches;
-    for (const auto& product : products_) {
-        if ((series.empty() || product.series == series) &&
-            (category.empty() || product.category == category)) matches.push_back(&product);
-    }
-    std::sort(matches.begin(), matches.end(), [](const Product* left, const Product* right) {
-        if (left->presentation.displayOrder != right->presentation.displayOrder)
-            return left->presentation.displayOrder < right->presentation.displayOrder;
-        return left->key < right->key;
-    });
     std::vector<std::string> keys;
-    keys.reserve(matches.size());
-    for (const auto* product : matches) keys.push_back(product->key);
+    for (const int index : productOrder_) {
+        const auto& product = products_[index];
+        if ((series.empty() || product.series == series) &&
+            (category.empty() || product.category == category)) keys.push_back(product.key);
+    }
     return keys;
 }
 int Catalogue::Count() const { return static_cast<int>(products_.size()); }

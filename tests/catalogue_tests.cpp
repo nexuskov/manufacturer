@@ -8,6 +8,11 @@ int main() {
     auto m=json::parse(R"({"id":"kov.aegis","name":"Aegis","version":"1.0.0","apiVersion":1,"minimumCoreVersion":"0.1.0","products":[{"id":"AG-05","category":"Skeleton","iconic":false,"price":45000,"records":{"5":"Items.KOV_Frame","5+":"Items.KOV_FramePlus","5++":"Items.KOV_FramePlusPlus"}}]})");
     kov::Catalogue c; std::string e;
     CHECK(c.Count()==0); CHECK(c.At(-1)==nullptr); CHECK(c.Register(m,e)); CHECK(c.Count()==1);
+    CHECK(c.SeriesCount() == 1);
+    CHECK(c.SeriesAt(0)->id == "kov.aegis");
+    CHECK(c.SeriesAt(0)->accentColor == -1);
+    CHECK(c.SeriesAt(-1) == nullptr);
+    CHECK(c.SeriesAt(1) == nullptr);
     CHECK(c.AvailableCount()==0); CHECK(c.Find("Items.KOV_Frame").empty());
     CHECK(c.Validate(0,true)); CHECK(c.AvailableCount()==1);
     CHECK(c.Find("Items.KOV_Frame")=="kov.aegis/AG-05");
@@ -27,6 +32,11 @@ int main() {
     auto future = m;
     future["id"] = "kov.future";
     future["branding"] = "Future Works";
+    future["brandingLocKey"] = "Mod-Future-Branding";
+    future["accentColor"] = "#1a82F0";
+    future["displayOrder"] = -10;
+    future["artwork"] = "UIIcon.Future";
+    future["descriptionLocKey"] = "Mod-Future-Description";
     future["requiredCapabilities"] = {"unrecognized"};
     CHECK(!c.Register(future, e));
     CHECK(c.GetSeries("kov.future") == nullptr);
@@ -51,6 +61,19 @@ int main() {
     products[0]["price"] = 42;
     CHECK(c.Register(future, e));
     CHECK(c.GetSeries("kov.future")->branding == "Future Works");
+    CHECK(c.GetSeries("kov.future")->brandingLocKey == "Mod-Future-Branding");
+    CHECK(c.GetSeries("kov.future")->accentColor == 0x1A82F0);
+    CHECK(c.GetSeries("kov.future")->presentation.artwork == "UIIcon.Future");
+    CHECK(c.GetSeries("kov.future")->presentation.descriptionLocKey == "Mod-Future-Description");
+    CHECK(c.SeriesAt(0)->id == "kov.future");
+    CHECK(c.SeriesAt(1)->id == "kov.aegis");
+    CHECK(c.SeriesAt(2)->id == "kov.other");
+    CHECK(c.ProductIndex(0) == 3);
+    CHECK(c.ProductIndex(1) == 0); // Default order ties are broken by stable key.
+    CHECK(c.ProductIndex(2) == 1);
+    CHECK(c.ProductIndex(3) == 2);
+    CHECK(c.ProductIndex(-1) == -1);
+    CHECK(c.ProductIndex(4) == -1);
     CHECK(c.At(2)->flagship);
     CHECK(c.At(2)->presentation.name == "Prototype");
     CHECK(c.At(2)->presentation.displayOrder == 10);
@@ -65,5 +88,15 @@ int main() {
     CHECK(c.Find("Items.Restricted").empty());
     CHECK(c.Validate(2, false));
     CHECK(c.Find("Items.Future").empty());
+    auto empty = m;
+    empty["id"] = "kov.empty";
+    empty["accentColor"] = "#-00001";
+    empty["products"] = json::array();
+    CHECK(c.Register(empty, e));
+    CHECK(c.SeriesCount() == 4);
+    CHECK(c.SeriesAt(2)->id == "kov.empty");
+    CHECK(c.SeriesAt(2)->accentColor == -1);
+    CHECK(c.Count() == 4);
+    CHECK(c.List("kov.empty", "").empty());
     return 0;
 }
